@@ -1,0 +1,59 @@
+version: "1.0"
+id: hr_batch_docs_flow
+name: "人事/行政批量发函制证流"
+description: "清洗名单并隔离异常行 → 批量套打 Word 通知书 + 生成多页 PPT 荣誉证书合集 → 可选导出 PDF"
+inputs:
+  roster_excel:
+    type: file
+    accept: [".xlsx"]
+    label: "员工名单 Excel"
+    required: true
+  notice_template:
+    type: file
+    accept: [".docx"]
+    label: "Word 通知书模板"
+    required: true
+  cert_template:
+    type: file
+    accept: [".pptx"]
+    label: "PPT 荣誉证书模板"
+    required: true
+steps:
+  - id: clean_roster
+    label: "清洗名单并隔离缺漏行"
+    action: excel.clean
+    params:
+      file: "${inputs.roster_excel}"
+      trim_whitespace: true
+      dedup_columns: ["工号"]
+      date_columns: ["入职日期"]
+      required_columns: ["姓名", "部门"]
+      drop_invalid_rows: true
+      output_name: "cleaned.xlsx"
+  - id: make_notices
+    label: "批量生成 Word 通知书"
+    action: template.render_word
+    params:
+      template: "${inputs.notice_template}"
+      excel_file: "${steps.clean_roster.primary_output}"
+      mode: "per_row"
+      filename_pattern: "{部门}_{姓名}_表彰通知"
+      bundle_zip: false
+  - id: make_certs
+    label: "生成多页 PPT 荣誉证书合集"
+    action: template.render_ppt
+    params:
+      template: "${inputs.cert_template}"
+      excel_file: "${steps.clean_roster.primary_output}"
+      mode: "per_row_slides"
+      output_name: "荣誉证书合集.pptx"
+      bundle_zip: false
+  - id: export_pdf
+    label: "导出证书 PDF"
+    action: docs.convert
+    optional_if_no_libreoffice: true
+    params:
+      files:
+        - "${steps.make_certs.primary_output}"
+      target_format: "pdf"
+      bundle_zip: false

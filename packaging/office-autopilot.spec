@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""OfficeAutoPilot 跨平台 PyInstaller 打包配置（Windows / macOS / Linux）。
+"""OfficeAutoPilot v2.0.0 跨平台 PyInstaller 打包配置（Windows / macOS / Linux）。
 
 用法（在项目根目录执行）::
 
@@ -10,16 +10,19 @@
     dist/OfficeAutoPilot.exe    （Windows，单文件可执行）
 
 说明：
-- 采用 onefile 单文件模式，把 Python 解释器、依赖库与 web/ sample_data/ recipes/
-  officekit/ README/LICENSE/THIRD_PARTY_NOTICES.md 一并打入可执行文件。
-- 运行时会自动解压到系统临时目录（sys._MEIPASS），launcher.py 负责把用户数据
-  （上传 / 输出 / 配方 / 日志）写到持久化的用户数据目录（OAP_DATA_DIR）。
-- 100% 本地运行、零 AI、零外部 CDN，不收集任何外部链接。
+- onefile 单文件模式：Python 解释器、依赖库与 office_autopilot/resources/
+  （static/ 前端、recipes/ 内置配方、fonts/ 文泉驿正黑与许可、sample_data/ 示例数据）
+  一并打进可执行文件，运行时解压到 sys._MEIPASS。
+- 便携版 LibreOffice 不进入可执行文件：由 release workflow 解压到
+  dist/vendor/libreoffice（macOS 为 dist/vendor/LibreOffice.app），
+  runtime.get_bundled_libreoffice_candidates() 会在可执行文件旁或 _MEIPASS 里找到它。
+- 100% 本地运行、零 AI、零外部 CDN。
 """
 import os
 
 # SPECPATH 是 PyInstaller 提供给 spec 的全局变量（本文件所在目录）
 PROJECT_ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
+SRC_ROOT = os.path.join(PROJECT_ROOT, "src")
 
 
 def _tree(src_dir, dest_dir):
@@ -28,9 +31,7 @@ def _tree(src_dir, dest_dir):
     if not os.path.isdir(src_dir):
         return out
     for root, dirs, files in os.walk(src_dir):
-        dirs[:] = sorted(
-            d for d in dirs if d not in ("__pycache__", ".pytest_cache", ".git")
-        )
+        dirs[:] = sorted(d for d in dirs if d not in ("__pycache__", ".pytest_cache", ".git"))
         for fn in sorted(files):
             if fn.endswith((".pyc", ".pyo")) or fn in (".DS_Store", "Thumbs.db"):
                 continue
@@ -42,16 +43,10 @@ def _tree(src_dir, dest_dir):
 
 
 datas = []
-# 前端静态资源、示例数据、配方、原样收录的 officekit（含其 MIT LICENSE 与 README）
-datas += _tree(os.path.join(PROJECT_ROOT, "web"), "web")
-datas += _tree(os.path.join(PROJECT_ROOT, "sample_data"), "sample_data")
-datas += _tree(os.path.join(PROJECT_ROOT, "recipes"), "recipes")
-datas += _tree(os.path.join(PROJECT_ROOT, "officekit"), "officekit")
-# 内置开源 CJK 字体（文泉驿正黑，GPLv2 + 字体嵌入例外 / M+ FONTS License）
-# 让裸系统无需安装任何中文字体也能正确渲染 PDF 中文水印
-datas += _tree(os.path.join(PROJECT_ROOT, "assets"), "assets")
-# 许可证与说明文档
-for _doc in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "使用说明-打开即用.txt"):
+# 前端静态资源、内置配方、内置中文字体、示例数据
+datas += _tree(os.path.join(SRC_ROOT, "office_autopilot", "resources"), os.path.join("office_autopilot", "resources"))
+# 许可证与说明文档（解压到 _MEIPASS 根目录，可读）
+for _doc in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "QUICKSTART-zh-CN.txt"):
     _p = os.path.join(PROJECT_ROOT, _doc)
     if os.path.isfile(_p):
         datas.append((_p, "."))
@@ -59,15 +54,12 @@ for _doc in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "使用说明-打
 # python-docx / python-pptx 会通过 <包裹子目录>/../templates/... 定位内置模板：
 #   docx/parts/../templates/...
 #   pptx/oxml/../templates/...
-#   pptx/shapes/../templates/...
 # 冻结后这些子目录（仅含 .py 源码，不会作为数据解压）不存在，POSIX 路径解析会报 ENOENT。
-# 放置占位文件确保这些目录在 _MEIPASS 中被创建。
 _placeholder = os.path.join(PROJECT_ROOT, "packaging", "_docx_parts_placeholder.txt")
 if os.path.isfile(_placeholder):
     for _dest in ("docx/parts", "pptx/oxml", "pptx/shapes"):
         datas.append((_placeholder, _dest))
 
-# 让打包后的 doctor 也能读到依赖库版本号（importlib.metadata）
 try:
     from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
@@ -79,26 +71,31 @@ try:
         "docxtpl",
         "docxcompose",
         "lxml",
-        "Flask",
-        "werkzeug",
-        "pillow",
-        "markupsafe",
-        "itsdangerous",
+        "fastapi",
+        "starlette",
+        "pydantic",
+        "pydantic_core",
+        "uvicorn",
         "click",
-        "blinker",
+        "PyYAML",
+        "pillow",
+        "pandas",
+        "numpy",
+        "matplotlib",
         "pypdf",
         "reportlab",
         "pdfplumber",
         "pdfminer.six",
         "cryptography",
+        "pypdfium2",
+        "python-multipart",
     ):
         try:
             datas += copy_metadata(_dist)
         except Exception:
             pass
-    # PDF 工具箱需要的数据文件（pdfminer 的 CMap、reportlab 的 CID 字体数据）
-    # docxcompose 需要 templates/*.xml（footer/header/custom/numbering/footnotes），
-    # 否则冻结版 word merge 会因缺少模板回退到基础合并并丢失后续文档的图片。
+    # PDF 工具箱 / docxcompose 需要的数据文件（pdfminer CMap、reportlab CID 字体、
+    # docxcompose templates/*.xml：缺失会导致冻结版 Word 合并退回基础合并并丢失图片）
     for _pkg in ("pdfminer", "reportlab", "docxcompose"):
         try:
             datas += collect_data_files(_pkg)
@@ -108,37 +105,79 @@ except Exception:
     pass
 
 hiddenimports = [
-    # 本地模块（launcher 通过函数内 import 加载，显式列出更稳妥）
-    "cli",
-    "server",
-    "engine",
-    "engine.batch_fill",
-    "engine.blueprint",
-    "engine.convert",
-    "engine.doctor",
-    "engine.excel_tools",
-    "engine.inspect",
-    "engine.jobs",
-    "engine.pdf_tools",
-    "engine.chart_ppt",
-    "engine.ppt_tools",
-    "engine.samples",
-    "engine.textops",
-    "engine.util",
-    "engine.watcher",
-    "engine.word_tools",
-    "engine.workflow",
-    "officekit",
-    "officekit.core",
-    "officekit.view",
-    "officekit.ops",
-    # Web 后端与模板
-    "flask",
-    "flask.json",
-    "werkzeug",
-    "werkzeug.serving",
-    "jinja2",
+    # 本地包
+    "office_autopilot",
+    "office_autopilot.launcher",
+    "office_autopilot.cli",
+    "office_autopilot.cli.main",
+    "office_autopilot.config",
+    "office_autopilot.runtime",
+    "office_autopilot.samples",
+    "office_autopilot.core",
+    "office_autopilot.core.action_registry",
+    "office_autopilot.core.converter",
+    "office_autopilot.core.doc_tools",
+    "office_autopilot.core.excel_ops",
+    "office_autopilot.core.fonts",
+    "office_autopilot.core.pipeline_engine",
+    "office_autopilot.core.ppt_template",
+    "office_autopilot.core.word_template",
+    "office_autopilot.core.sandbox",
+    "office_autopilot.core.pdf_tools",
+    "office_autopilot.core.blueprint",
+    "office_autopilot.core.chart_ppt",
+    "office_autopilot.core.inspect_tools",
+    "office_autopilot.core.watcher",
+    "office_autopilot.core.ported_actions",
+    "office_autopilot.core.oap_extract",
+    "office_autopilot.core.table_source",
+    "office_autopilot.core.textops",
+    "office_autopilot.core.util",
+    "office_autopilot.models",
+    "office_autopilot.models.common",
+    "office_autopilot.models.docs",
+    "office_autopilot.models.excel",
+    "office_autopilot.models.pdf",
+    "office_autopilot.models.pipeline",
+    "office_autopilot.models.ppt",
+    "office_autopilot.models.template",
+    "office_autopilot.web",
+    "office_autopilot.web.app",
+    "office_autopilot.web.jobs",
+    "office_autopilot.web.api_docs",
+    "office_autopilot.web.api_excel",
+    "office_autopilot.web.api_pdf",
+    "office_autopilot.web.api_pipeline",
+    "office_autopilot.web.api_ppt",
+    "office_autopilot.web.api_runs",
+    "office_autopilot.web.api_template",
+    "office_autopilot.web.api_watch",
+    "office_autopilot._vendor.officekit",
+    "office_autopilot._vendor.officekit.core",
+    "office_autopilot._vendor.officekit.view",
+    "office_autopilot._vendor.officekit.ops",
+    # Web 后端
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "uvicorn.logging",
+    "uvicorn.loops",
+    "uvicorn.loops.auto",
+    "uvicorn.protocols",
+    "uvicorn.protocols.http",
+    "uvicorn.protocols.http.auto",
+    "uvicorn.protocols.websockets",
+    "uvicorn.protocols.websockets.auto",
+    "uvicorn.lifespan",
+    "uvicorn.lifespan.on",
+    "pydantic",
+    "anyio",
+    "multipart",
+    "python_multipart",
+    "click",
+    "yaml",
     "markupsafe",
+    "jinja2",
     # Office 文档处理
     "docx",
     "docxtpl",
@@ -149,12 +188,15 @@ hiddenimports = [
     "lxml",
     "lxml.etree",
     "lxml._elementpath",
-    # 可选：示例 Logo 图片生成
     "PIL",
     "PIL.Image",
     "PIL.ImageDraw",
     "PIL.ImageFont",
-    # PDF 工具箱（v1.1）
+    "pandas",
+    "numpy",
+    "matplotlib",
+    "matplotlib.backends.backend_agg",
+    # PDF 工具箱
     "pypdf",
     "pypdf._crypt_providers",
     "pypdf._crypt_providers._cryptography",
@@ -185,6 +227,7 @@ hiddenimports = [
     "cryptography.hazmat.primitives.ciphers",
     "cryptography.hazmat.primitives.padding",
     "cryptography.hazmat.primitives.hashes",
+    "pypdfium2",
 ]
 
 excludes = [
@@ -192,9 +235,6 @@ excludes = [
     "playwright",
     "tkinter",
     "_tkinter",
-    "numpy",
-    "pandas",
-    "matplotlib",
     "scipy",
     "IPython",
     "notebook",
@@ -202,7 +242,7 @@ excludes = [
 
 a = Analysis(
     [os.path.join(PROJECT_ROOT, "packaging", "launcher.py")],
-    pathex=[PROJECT_ROOT],
+    pathex=[PROJECT_ROOT, SRC_ROOT],
     binaries=[],
     datas=datas,
     hiddenimports=hiddenimports,

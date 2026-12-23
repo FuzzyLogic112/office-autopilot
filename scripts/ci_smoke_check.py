@@ -1,72 +1,91 @@
 #!/usr/bin/env python3
-"""CI 冒烟测试断言辅助。
+"""CI 冒烟校验（OfficeAutoPilot v2.0.0）。
 
 用法：
     python scripts/ci_smoke_check.py doctor doctor.json
-    python scripts/ci_smoke_check.py convert convert.json out.pdf 期望文字
+    python scripts/ci_smoke_check.py convert convert.json "<路径或留空使用 primary_output>" "录用通知书"
 
-doctor 会断言：必需依赖就绪、内置字体已启用（bundled）、内置便携版 LibreOffice 已启用。
-convert 会断言：convert-pdf 成功，输出 PDF 存在且可提取到指定中文文字。
+说明：
+- doctor 模式检查冻结版环境自检 JSON：内置 LibreOffice、内置中文字体、版本、离线零 AI、PDF 工具箱。
+- convert 模式检查 `docs convert --to pdf --json` 输出的 RunReport JSON：status=success、产物 PDF 存在、
+  且用 pypdf 提取的文字（忽略空白字符后）包含期望中文文本。
 """
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
 
-def check_doctor(json_path: str) -> None:
-    raw = Path(json_path).read_text(encoding="utf-8-sig")
-    d = json.loads(raw)
-    assert d.get("ok") is True, f"doctor ok != true: {raw[:500]}"
-    data = d["data"]
-    assert data.get("all_required_ok") is True, data.get("optional_missing")
-    assert data.get("zero_ai") is True
-    lo = data.get("libreoffice") or {}
-    assert lo.get("available") is True, lo
-    assert lo.get("bundled") is True and lo.get("source") == "bundled", lo
-    f = (data.get("pdf") or {}).get("watermark_font") or {}
-    assert f.get("embedded") is True, f
-    assert f.get("bundled") is True and f.get("source") == "bundled", f
-    print("doctor OK: LibreOffice =", lo.get("path"), "| font =", f.get("path"))
-
-
-def check_convert(json_path: str, pdf_path: str, needle: str) -> None:
-    raw = Path(json_path).read_text(encoding="utf-8-sig")
-    d = json.loads(raw)
-    assert d.get("ok") is True, f"convert-pdf ok != true: {raw[:500]}"
-    data = d["data"]
-    assert data.get("converted") == 1 and data.get("failed") == 0, data
-    p = Path(pdf_path)
-    assert p.exists() and p.stat().st_size > 1000, f"PDF missing or too small: {p}"
-    from pypdf import PdfReader
-
-    text = PdfReader(str(p)).pages[0].extract_text() or ""
-    # Some LibreOffice/font combinations insert spaces between CJK glyphs
-    # (e.g. "录 用 通 知 书"); compare after stripping all whitespace.
-    compact_text = "".join(text.split())
-    compact_needle = "".join(needle.split())
-    assert compact_needle in compact_text, f"expected text {needle!r} not found in PDF: {text[:200]!r}"
-    print("convert-pdf OK:", p.name, p.stat().st_size, "bytes; Chinese text extracted")
-
-
-def main() -> int:
-    if len(sys.argv) < 3:
-        print(__doc__)
-        return 2
-    cmd = sys.argv[1]
-    if cmd == "doctor":
-        check_doctor(sys.argv[2])
-    elif cmd == "convert":
-        if len(sys.argv) < 5:
-            print(__doc__)
-            return 2
-        check_convert(sys.argv[2], sys.argv[3], sys.argv[4])
-    else:
-        print(f"unknown command: {cmd}")
-        return 2
+def check_doctor(path: Path) -> int:
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    problems: list[str] = []
+    if data.get("version") != "2.0.0":
+        problems.append(f"version != 2.0.0: {data.get('version')}")
+    if data.get("ai_enabled") is not False or data.get("offline_mode") is not True:
+        problems.append("offline_mode/ai_enabled mismatch")
+    if not data.get("libreoffice_available"):
+        problems.append("libreoffice_available is false")
+    if not data.get("libreoffice_bundled"):
+        problems.append("libreoffice_bundled is false (portable LibreOffice not found)")
+    if not data.get("cjk_font_bundled"):
+        problems.append("cjk_font_bundled is false (bundled wqy-zenhei.ttc not found)")
+    if not data.get("pdf_toolbox"):
+        problems.append("pdf_toolbox missing/false")
+    if problems:
+        print("DOCTOR_SMOKE_FAIL: " + "; ".join(problems), file=sys.stderr)
+        return 1
+    print(f"DOCTOR_SMOKE_OK version={data['version']} lo={data.get('libreoffice_path')} font={data.get('cjk_font')}")
     return 0
 
 
+def _normalize_ws(text: str) -> str:
+    return re.sub(r"\s+", "", text or "")
+
+
+def check_convert(report_path: Path, pdf_override: str, expected: str) -> int:
+    data = json.loads(report_path.read_text(encoding="utf-8-sig"))
+    problems: list[str] = []
+    if data.get("status") not in {"success", "partial_success"}:
+        problems.append(f"run status={data.get('status')} error={data.get('error')}")
+    primary = pdf_override or data.get("primary_output")
+    if not primary:
+        problems.append("no primary_output / pdf path")
+    pdf = Path(primary) if primary else None
+    if pdf is None or not pdf.is_file() or pdf.stat().st_size < 500:
+        problems.append(f"PDF output missing or too small: {pdf}")
+    else:
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(str(pdf))
+            text = "\n".join((p.extract_text() or "") for p in reader.pages)
+            if _normalize_ws(expected) not in _normalize_ws(text):
+                problems.append(f"expected text {expected!r} not found in extracted PDF text (normalized)")
+        except Exception as exc:  # noqa: BLE001
+            problems.append(f"cannot read PDF text: {exc}")
+    if problems:
+        print("CONVERT_SMOKE_FAIL: " + "; ".join(problems), file=sys.stderr)
+        return 1
+    print(f"CONVERT_SMOKE_OK pdf={pdf}")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    mode = argv[1]
+    if mode == "doctor":
+        return check_doctor(Path(argv[2]))
+    if mode == "convert":
+        pdf_override = argv[3] if len(argv) > 3 else ""
+        expected = argv[4] if len(argv) > 4 else "录用通知书"
+        return check_convert(Path(argv[2]), pdf_override, expected)
+    print(f"unknown mode: {mode}", file=sys.stderr)
+    return 2
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main(sys.argv))

@@ -1,0 +1,92 @@
+version: "1.0"
+id: monthly_report_flow
+name: "月度经营汇报一键流水线"
+description: "合并多部门销售 Excel → 按部门分组汇总 → 生成 Word 月报与 PPT 汇报看板 → 可选导出 PDF"
+inputs:
+  dept_excels:
+    type: file_list
+    accept: [".xlsx"]
+    label: "各部门数据表（可多选）"
+    required: true
+  word_template:
+    type: file
+    accept: [".docx"]
+    label: "Word 月报模板"
+    required: true
+  ppt_template:
+    type: file
+    accept: [".pptx"]
+    label: "PPT 汇报母版"
+    required: true
+  report_month:
+    type: string
+    default: "2026年12月"
+    label: "汇报月份"
+    required: true
+steps:
+  - id: merge_depts
+    label: "合并各部门数据表"
+    action: excel.merge
+    params:
+      files: "${inputs.dept_excels}"
+      align: "union"
+      add_source_cols: true
+      output_name: "merged_depts.xlsx"
+  - id: agg_summary
+    label: "按部门分组汇总"
+    action: excel.aggregate
+    params:
+      file: "${steps.merge_depts.primary_output}"
+      group_by: ["部门"]
+      aggregations:
+        - column: "销售额"
+          func: "sum"
+        - column: "完成率"
+          func: "mean"
+      include_total_row: true
+      add_bar_chart: true
+      output_name: "dept_summary.xlsx"
+  - id: make_word
+    label: "生成 Word 经营月报"
+    action: template.render_word
+    params:
+      template: "${inputs.word_template}"
+      excel_file: "${steps.agg_summary.primary_output}"
+      mode: "grouped"
+      group_column: "_all_"
+      filename_pattern: "{汇报月份}_经营月报"
+      bundle_zip: false
+      extra_context:
+        汇报月份: "${inputs.report_month}"
+  - id: make_ppt
+    label: "刷新 PPT 汇报看板"
+    action: template.render_ppt
+    params:
+      template: "${inputs.ppt_template}"
+      excel_file: "${steps.agg_summary.primary_output}"
+      mode: "dashboard_refresh"
+      output_name: "monthly_dashboard.pptx"
+      bundle_zip: false
+      extra_context:
+        汇报月份: "${inputs.report_month}"
+      table_bindings:
+        - slide_index: 2
+          shape_name_or_index: 0
+          include_header: false
+      chart_bindings:
+        - target_type: "placeholder_chart"
+          placeholder_name: "dept_sales"
+          category_column: "部门"
+          series_columns: ["销售额_sum"]
+          chart_type: "bar"
+          title: "各部门销售额汇总（万元）"
+  - id: export_pdf
+    label: "联动导出 PDF 交付件"
+    action: docs.convert
+    optional_if_no_libreoffice: true
+    params:
+      files:
+        - "${steps.make_word.primary_output}"
+        - "${steps.make_ppt.primary_output}"
+      target_format: "pdf"
+      bundle_zip: false

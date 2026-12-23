@@ -1,0 +1,56 @@
+OfficeAutoPilot（办公自动驾驶）v2.0.0 — 打开即用说明
+====================================================
+
+一、启动
+--------
+1. 解压 OfficeAutoPilot-Windows-x64.zip（或 macOS/Linux 对应压缩包）。
+2. 双击 OfficeAutoPilot.exe（macOS/Linux 为 OfficeAutoPilot，首次可能需要：
+   chmod +x OfficeAutoPilot 并右键“打开”以通过 Gatekeeper）。
+3. 程序会自动选择 8765 起的空闲端口、启动仅本机的离线服务并打开浏览器。
+   如果没有自动打开浏览器，请复制终端里显示的 http://127.0.0.1:端口 到浏览器地址栏。
+
+二、开箱即用（无需安装任何环境）
+--------------------------------
+· 已内置 Python 运行时、Web 界面、内置配方、示例数据；
+· 已内置中文字体「文泉驿正黑」（图表/PDF 水印/LibreOffice 转换均无需系统字体）；
+· 已内置便携版 LibreOffice 26.2.7（vendor/libreoffice 或 vendor/LibreOffice.app），
+  可离线把 Word / Excel / PPT 转 PDF、升级旧格式；
+· 100% 本地运行、零 AI、零外部 CDN；关闭窗口或按 Ctrl+C 即停止服务。
+
+三、常用功能
+------------
+· Excel 批处理：合并 / 拆表 / 规则清洗校验 / 双表差异对比 / 分组汇总（原生柱状图）
+· 模板批量生成：Excel/CSV → Word（逐行或分组、图片列、导出 PDF）或 PPT（含看板刷新）
+· Word & PPT 工具：表格反向汇总、跨文档替换、合并、格式转换、蓝图生成 PPT、
+  Excel→5 页原生图表 PPT、提取图片、提取大纲、文档统一检查
+· PDF 工具箱（不需要 LibreOffice）：合并、拆分、中文水印、AES 加密/解密、
+  提取文字、提取表格、PDF 体检
+· 文件夹监控：把文件丢进监控文件夹，后台自动去重处理并归档/隔离
+· 工作流配方：YAML/JSON 声明式编排多个动作
+· 运行历史与日志：每次任务的 run_report.json 审计记录、产物下载/预览/删除
+· 外观与配色工坊：实时切换冰雾主题与自定义配色
+
+四、数据保存位置
+----------------
+· 便携模式：保存位置在程序所在目录（Windows 常为 LOCALAPPDATA 不可写时自动回退到
+  用户数据目录 OfficeAutoPilot）；macOS .app 内自动使用
+  ~/Library/Application Support/OfficeAutoPilot。
+· 运行记录在 runs/，自定义配方在 user_recipes/，文件夹监控数据在 watcher_data/。
+· 原文件永不修改：每次任务只复制/读取输入文件，产物写入独立运行目录。
+
+五、命令行（可选）
+------------------
+  OfficeAutoPilot doctor --json          环境自检（内置 LibreOffice / 字体）
+  OfficeAutoPilot --help                 查看全部子命令
+  OfficeAutoPilot docs convert a.docx --to pdf
+  OfficeAutoPilot pdf watermark 合同.pdf --text "内部资料"
+  OfficeAutoPilot ppt chart-from-excel 数据.xlsx --aggregate sum
+  OfficeAutoPilot watch preset && OfficeAutoPilot watch scan
+
+六、常见问题
+------------
+· 提示“未检测到 LibreOffice”？请确认使用的是完整安装包（vendor/libreoffice 存在）；
+  其它功能（PDF 工具箱、Excel/Word/PPT 模板与合并）不受影响。
+· Windows 提示 SmartScreen / macOS 提示无法验证开发者：安装包未签名，选择“仍要运行/打开”。
+· 超过 100MB 单文件限制：当前单文件上限 100MB。
+· 更多说明请见 README.md 与 THIRD_PARTY_NOTICES.md。

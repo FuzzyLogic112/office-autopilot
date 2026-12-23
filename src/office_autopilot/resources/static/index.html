@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>办公自动驾驶 · OfficeAutoPilot</title>
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body>
+  <div class="frost-backdrop" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="3" width="8" height="8" rx="2"></rect>
+            <rect x="13" y="3" width="8" height="8" rx="2"></rect>
+            <rect x="3" y="13" width="8" height="8" rx="2"></rect>
+            <path d="M13 17h8M17 13v8"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">办公自动驾驶</div>
+          <div class="brand-sub">OfficeAutoPilot</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="nav-list">
+        <button class="nav-item active" data-view="overview" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>工作台概览</span>
+        </button>
+        <button class="nav-item" data-view="excel" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
+          <span>Excel 批处理</span>
+        </button>
+        <button class="nav-item" data-view="template" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+          <span>模板批量生成</span>
+        </button>
+        <button class="nav-item" data-view="docs" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M4 6h16M4 12h10M4 18h14"/><circle cx="18" cy="12" r="2.5"/></svg>
+          <span>Word &amp; PPT 工具</span>
+        </button>
+        <button class="nav-item" data-view="pdf" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 14h8M8 18h6"/></svg>
+          <span>PDF 工具箱</span>
+        </button>
+        <button class="nav-item" data-view="pipeline" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.2 8.2l4.6 7.6M17.8 8.2l-4.6 7.6"/></svg>
+          <span>工作流配方</span>
+        </button>
+        <button class="nav-item" data-view="watch" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
+          <span>文件夹监控</span>
+        </button>
+        <button class="nav-item" data-view="history" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+          <span>运行历史与日志</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-open-theme-side" class="theme-trigger-side" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18 2.5 2.5 0 0 0 2.5-2.5c0-.7-.3-1.3-.7-1.7a1.5 1.5 0 0 1 1.1-2.5H17a4 4 0 0 0 4-4c0-3.5-4-7.3-9-7.3z"/></svg>
+          <span>外观与配色工坊</span>
+        </button>
+        <div class="offline-pill">
+          <span class="dot-ok"></span>
+          <span>本地离线 · 零 AI · 原文件只读</span>
+        </div>
+        <div class="env-mini" id="env-mini">正在检测本机环境...</div>
+      </div>
+    </aside>
+
+    <div class="workspace-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="topbar-crumb" id="topbar-crumb">工作台概览</span>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-open-theme" class="theme-pill-btn" type="button" title="自定义冰雾风格与配色组合">
+            <span class="theme-pill-dot" id="theme-pill-dot"></span>
+            <span id="theme-pill-name">丝滑冰雾 · 冰川蓝</span>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-canvas">
+        <div id="view-root" class="view-container"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Slide-over Theme Studio Drawer -->
+  <div id="theme-drawer-backdrop" class="drawer-backdrop"></div>
+  <aside id="theme-drawer" class="theme-drawer" aria-hidden="true" aria-label="外观与配色工坊">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-title">外观与配色工坊</div>
+        <div class="field-hint">实时切换苹果冰雾材质与自定义配色组合</div>
+      </div>
+      <button id="btn-close-theme" class="btn btn-sm" type="button">完成</button>
+    </div>
+    <div id="theme-drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <!-- Inline Preview Modal (Excel table / PNG lightbox) -->
+  <div id="preview-modal-backdrop" class="modal-backdrop">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="产物在线预览">
+      <div class="drawer-head">
+        <div class="drawer-title" id="preview-modal-title">产物在线预览</div>
+        <button id="btn-close-preview" class="btn btn-sm" type="button">关闭</button>
+      </div>
+      <div id="preview-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

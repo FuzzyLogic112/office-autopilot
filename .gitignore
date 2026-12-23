@@ -6,28 +6,28 @@ __pycache__/
 *.egg-info/
 .eggs/
 .pytest_cache/
-
+.pytest_tmp/
+build/
+dist/
+dist-release/
+.benchmarks/
 # 本地运行数据与临时输出
 data/
 downloads/
+runs/
+user_recipes/
+watcher_data/
+demo_data/
 *.log
-
 # 虚拟环境
 .venv/
 venv/
 env/
-
-# 构建产物
-build/
-dist/
-dist-release/
-*.spec.bak
-
 # 本地便携版 LibreOffice / 第三方大体积运行库（只随 Release 打包，不进 git）
 vendor/
-
 # 系统 / 编辑器文件
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
+*.spec.bak

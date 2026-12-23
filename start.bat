@@ -1,17 +1,23 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-
-set "PY=python"
-if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
-
-%PY% -c "import flask, docx, pptx, openpyxl, docxtpl, lxml" 2>nul
+where python >nul 2>nul
 if errorlevel 1 (
-  echo [OfficeAutoPilot] 首次运行：正在安装依赖（仅需一次）...
-  %PY% -m pip install -r requirements.txt
+  echo [错误] 未检测到 Python，请先安装 Python 3.11 或以上版本。
+  pause
+  exit /b 1
 )
-
-if "%OAP_PORT%"=="" set "OAP_PORT=8765"
-echo [OfficeAutoPilot] 启动本地工作台：http://127.0.0.1:%OAP_PORT%/
-%PY% server.py --port %OAP_PORT% %*
+set "PYTHONPATH=%CD%\src;%PYTHONPATH%"
+python -c "import office_autopilot, fastapi, docx, pptx, openpyxl, pypdf" >nul 2>nul
+if errorlevel 1 (
+  echo [提示] 缺少运行依赖，正在尝试自动安装（pip install -e .）...
+  python -m pip install -e .
+  if errorlevel 1 (
+    echo [错误] 自动安装依赖失败。请手动执行：python -m pip install -e .
+    pause
+    exit /b 1
+  )
+)
+echo 正在启动 OfficeAutoPilot（办公自动驾驶）纯离线本地服务...
+python -m office_autopilot.cli.main serve --host 127.0.0.1 --port 8765 %*
 pause

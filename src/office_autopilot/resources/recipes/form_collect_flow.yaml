@@ -1,0 +1,20 @@
+version: "1.0"
+id: form_collect_flow
+name: "Word 登记表反向汇总台账流"
+description: "批量读取多份员工/报名 Word 表格 → 自动抽取关键字段汇总成 Excel 台账并核验漏填必填项"
+inputs:
+  word_forms:
+    type: file_list
+    accept: [".docx"]
+    label: "Word 登记表文件列表（可多选）"
+    required: true
+steps:
+  - id: extract_forms
+    label: "批量提取 Word 登记表字段"
+    action: docs.extract_word_tables
+    params:
+      files: "${inputs.word_forms}"
+      mode: "kv_form"
+      field_labels: ["姓名", "部门", "岗位", "入职日期", "联系电话"]
+      required_fields: ["姓名", "部门", "联系电话"]
+      output_name: "登记表汇总台账.xlsx"
