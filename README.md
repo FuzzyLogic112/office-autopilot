@@ -33,9 +33,9 @@
 
 <table>
   <tr>
-    <td align="center" width="34%"><img src="docs/screenshots/batch-fill.png" width="100%" alt="模板批量生成 12 份 DOCX"><br><sub>📄 <b>模板批量生成</b> —— Excel 名单一次生成 12 份 DOCX</sub></td>
-    <td align="center" width="34%"><img src="docs/screenshots/ppt-blueprint.png" width="100%" alt="JSON 蓝图生成 7 页汇报 PPT"><br><sub>📊 <b>JSON 蓝图 → PPTX</b> —— 6 种版式、7 页汇报 PPT 一键生成</sub></td>
-    <td align="center" width="32%"><img src="docs/screenshots/mobile.png" width="240" alt="移动端 390×844 响应式"><br><sub>📱 <b>移动端 390×844 响应式</b> —— 无横向溢出，风格与主题照常切换</sub></td>
+    <td align="center" width="34%" valign="top"><img src="docs/screenshots/batch-fill.png" width="100%" alt="模板批量生成 12 份 DOCX"><br><sub>📄 <b>模板批量生成</b> —— Excel 名单一次生成 12 份 DOCX</sub></td>
+    <td align="center" width="34%" valign="top"><img src="docs/screenshots/ppt-blueprint.png" width="100%" alt="JSON 蓝图生成 7 页汇报 PPT"><br><sub>📊 <b>JSON 蓝图 → PPTX</b> —— 6 种版式、7 页汇报 PPT 一键生成</sub></td>
+    <td align="center" width="32%" valign="top"><img src="docs/screenshots/mobile.png" width="240" alt="移动端 390×844 响应式"><br><sub>📱 <b>移动端 390×844 响应式</b> —— 无横向溢出，风格与主题照常切换</sub></td>
   </tr>
 </table>
 
