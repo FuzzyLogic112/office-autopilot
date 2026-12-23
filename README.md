@@ -5,10 +5,39 @@
 > 用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档；同时覆盖日常的合并、拆分、清洗、替换、提取、汇总与 JSON 蓝图排版。
 > 所有规则都是**确定性**的：不调用任何 AI / LLM 接口，不上传任何文件，不加载任何外部 CDN，断网也能用。
 
+<p align="center">
+  <img src="docs/screenshots/editorial-light.png" width="100%" alt="OfficeAutoPilot 本地 Web 工作台 · 社论编辑风（浅色）总览">
+  <br><sub>▲ 本地 Web 工作台「01 总览 / 快速上手」——社论编辑风 · 浅色（默认风格）</sub>
+</p>
+
 - 本地 Web 工作台（6 个页签，拖拽上传，一键示例）
 - 统一命令行 CLI（全部子命令支持 `--json` 与规范退出码 `0/1/2`）
 - 纯 Python 引擎（`engine/`），可直接作为库调用
 - 基于开源项目 [`dream-zjk/officekit`](https://github.com/dream-zjk/officekit)（MIT）二次开发，许可证与依赖声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+
+---
+
+## 界面预览 · 三风格 × 浅 / 深实时换肤
+
+同一套本地工作台内置 **三套设计系统 × 浅 / 深主题 = 6 种组合**，通过顶栏分段器实时切换并持久化到 `localStorage`；零外部字体 / CDN / 脚本，断网照常渲染。
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screenshots/editorial-light.png" width="100%" alt="社论编辑风 · 浅色总览"><br><sub>🏛️ <b>社论编辑风 · 浅色总览</b></sub></td>
+    <td align="center" width="33%"><img src="docs/screenshots/hardware-light.png" width="100%" alt="工程手册风 × Apple.com · 浅色总览"><br><sub>📓 <b>工程手册风 × Apple.com · 浅色总览</b></sub></td>
+    <td align="center" width="33%"><img src="docs/screenshots/aurora-dark.png" width="100%" alt="极光暗黑风 · 深色总览"><br><sub>🌌 <b>极光暗黑风 · 深色总览</b></sub></td>
+  </tr>
+</table>
+
+**功能实拍**
+
+<table>
+  <tr>
+    <td align="center" width="34%"><img src="docs/screenshots/batch-fill.png" width="100%" alt="模板批量生成 12 份 DOCX"><br><sub>📄 <b>模板批量生成</b> —— Excel 名单一次生成 12 份 DOCX</sub></td>
+    <td align="center" width="34%"><img src="docs/screenshots/ppt-blueprint.png" width="100%" alt="JSON 蓝图生成 7 页汇报 PPT"><br><sub>📊 <b>JSON 蓝图 → PPTX</b> —— 6 种版式、7 页汇报 PPT 一键生成</sub></td>
+    <td align="center" width="32%"><img src="docs/screenshots/mobile.png" width="240" alt="移动端 390×844 响应式"><br><sub>📱 <b>移动端 390×844 响应式</b> —— 无横向溢出，风格与主题照常切换</sub></td>
+  </tr>
+</table>
 
 ---
 
@@ -61,6 +90,7 @@ office-autopilot/
 ├── make_samples.py              示例文件生成器（= cli.py make-samples）
 ├── requirements.txt
 ├── README.md / LICENSE / THIRD_PARTY_NOTICES.md
+├── docs/screenshots/            README 界面预览插图（6 张，三风格 + 功能实拍 + 移动端）
 ├── officekit/                   原样收录的 officekit 核心（MIT，保留其 LICENSE）
 ├── engine/                      纯确定性引擎（零 AI）
 │   ├── util.py                  原子暂存 AtomicDir / AtomicBatch、ZIP、文件名清洗… 
