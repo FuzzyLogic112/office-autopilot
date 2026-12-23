@@ -208,8 +208,10 @@ CLI_COMMANDS = {
 def _run_cli_passthrough(argv: list[str]) -> int:
     import click
 
-    from office_autopilot.cli.main import cli as cli_group
+    from office_autopilot.cli.main import _ensure_utf8_stdio, cli as cli_group
 
+    # Frozen Windows builds ignore PYTHONIOENCODING; make CJK CLI output safe before Click runs.
+    _ensure_utf8_stdio()
     try:
         rv = cli_group.main(args=argv, prog_name="OfficeAutoPilot", standalone_mode=False)
         return int(rv or 0)

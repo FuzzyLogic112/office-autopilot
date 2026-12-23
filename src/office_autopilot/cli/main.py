@@ -78,23 +78,78 @@ from office_autopilot.core.watcher import WATCH_ACTIONS, WatchManager
 from office_autopilot.samples import generate_all_samples
 
 
+def _ensure_utf8_stdio() -> None:
+    """Force UTF-8 on stdout/stderr when the stream supports it.
+
+    Frozen Windows executables (PyInstaller) ignore PYTHONIOENCODING and keep the
+    console/pipe default encoding (often cp1252), so printing Chinese paths/labels
+    raises UnicodeEncodeError. Guarded because streams may be closed, replaced, or
+    be test capture objects without a working reconfigure().
+    """
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None:
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+def _write_utf8_bytes(stream: Any, text: str) -> bool:
+    """Write text as UTF-8 bytes to a stream's binary buffer, if it has one."""
+    buffer = getattr(stream, "buffer", None)
+    if buffer is None:
+        return False
+    try:
+        buffer.write((text + "\n").encode("utf-8", errors="replace"))
+        flush = getattr(buffer, "flush", None)
+        if flush is not None:
+            flush()
+        return True
+    except Exception:
+        return False
+
+
+def _emit_text(text: str, *, err: bool = False) -> None:
+    """click.echo that does not crash on a non-UTF-8 stream (e.g. cp1252)."""
+    stream = sys.stderr if err else sys.stdout
+    try:
+        click.echo(text, err=err)
+    except UnicodeEncodeError:
+        if _write_utf8_bytes(stream, text):
+            return
+        escaped = text.encode("ascii", errors="backslashreplace").decode("ascii")
+        click.echo(escaped, err=err)
+
+
 def _emit_report(report: RunReport, as_json: bool) -> None:
     if as_json:
-        click.echo(report.model_dump_json(indent=2))
+        payload = report.model_dump_json(indent=2)
+        try:
+            click.echo(payload)
+        except UnicodeEncodeError:
+            if not _write_utf8_bytes(sys.stdout, payload):
+                # Valid JSON that any single-byte stream can encode.
+                ascii_json = json.dumps(report.model_dump(mode="json"), ensure_ascii=True, indent=2)
+                click.echo(ascii_json)
     else:
-        click.echo(f"[{report.status}] {report.action} (run_id={report.run_id}, {report.duration_ms}ms)")
+        _emit_text(f"[{report.status}] {report.action} (run_id={report.run_id}, {report.duration_ms}ms)")
         if report.primary_output:
-            click.echo(f"主输出：{report.primary_output}")
+            _emit_text(f"主输出：{report.primary_output}")
         if report.outputs:
-            click.echo(f"全部产物（{len(report.outputs)}）：")
+            _emit_text(f"全部产物（{len(report.outputs)}）：")
             for p in report.outputs:
-                click.echo(f"  - {p}")
+                _emit_text(f"  - {p}")
         if report.warnings:
-            click.echo(f"警告（{len(report.warnings)}）：")
+            _emit_text(f"警告（{len(report.warnings)}）：")
             for w in report.warnings[:10]:
-                click.echo(f"  ! [{w.code}] {w.message}")
+                _emit_text(f"  ! [{w.code}] {w.message}")
         if report.error:
-            click.echo(f"错误：{report.error}", err=True)
+            _emit_text(f"错误：{report.error}", err=True)
     if report.status in {"failed", "blocked_by_validation"}:
         sys.exit(1)
 
@@ -118,7 +173,7 @@ def _parse_kv_pairs(items: tuple[str, ...]) -> dict[str, str]:
 @click.group(help="OfficeAutoPilot（办公自动驾驶）— 纯本地、零 AI 的 Word/PPT/Excel 自动化工具。")
 @click.version_option(version=__version__, prog_name="officeautopilot")
 def cli() -> None:
-    pass
+    _ensure_utf8_stdio()
 
 
 @cli.command("doctor", help="检测运行环境（Python、LibreOffice、中文字体、支持格式）。")
@@ -126,17 +181,17 @@ def cli() -> None:
 def cmd_doctor(as_json: bool) -> None:
     caps = get_capabilities()
     if as_json:
-        click.echo(json.dumps(caps, ensure_ascii=False, indent=2))
+        _emit_text(json.dumps(caps, ensure_ascii=False, indent=2))
     else:
-        click.echo("OfficeAutoPilot 环境自检：")
-        click.echo(f"  Python 版本      : {caps['python_version']}")
-        click.echo(f"  离线零 AI 模式   : 是（ai_enabled={caps['ai_enabled']}）")
-        click.echo(
+        _emit_text("OfficeAutoPilot 环境自检：")
+        _emit_text(f"  Python 版本      : {caps['python_version']}")
+        _emit_text(f"  离线零 AI 模式   : 是（ai_enabled={caps['ai_enabled']}）")
+        _emit_text(
             f"  LibreOffice      : {'可用 - ' + str(caps['libreoffice_path']) if caps['libreoffice_available'] else '未检测到（仅禁用转 PDF/旧格式转换）'}"
         )
-        click.echo(f"  中文字体         : {caps['cjk_font'] or '未检测到常见中文字体'}{'（内置字体）' if caps.get('cjk_font_bundled') else ''}")
-        click.echo(f"  PDF 工具箱       : 可用（纯 Python，无需 LibreOffice）")
-        click.echo(f"  PDF 图片渲染器   : {caps['pdf_renderer']}")
+        _emit_text(f"  中文字体         : {caps['cjk_font'] or '未检测到常见中文字体'}{'（内置字体）' if caps.get('cjk_font_bundled') else ''}")
+        _emit_text(f"  PDF 工具箱       : 可用（纯 Python，无需 LibreOffice）")
+        _emit_text(f"  PDF 图片渲染器   : {caps['pdf_renderer']}")
 
 
 @cli.command("init-samples", help="生成 3 套完整中文办公演示样例数据（月报 / 人事制证 / Word 登记表）。")
@@ -145,7 +200,7 @@ def cmd_init_samples(out_dir: str) -> None:
     target = Path(out_dir).resolve()
     res = generate_all_samples(target)
     total = sum(len(v) for v in res.values())
-    click.echo(f"已在 {target} 生成 {total} 项演示样例。")
+    _emit_text(f"已在 {target} 生成 {total} 项演示样例。")
 
 
 @cli.command("serve", help="启动本地离线 Web 工作台。")
@@ -158,7 +213,7 @@ def cmd_serve(host: str, port: int, no_browser: bool, runs_dir: str | None) -> N
     from office_autopilot.web.app import create_app
 
     if host not in {"127.0.0.1", "localhost", "::1"}:
-        click.echo(
+        _emit_text(
             f"安全提示：你正在将本地工作台绑定到非回环地址 {host}（局域网设备可访问且无登录鉴权），请仅在可信内网使用！"
         )
 
@@ -177,7 +232,7 @@ def cmd_serve(host: str, port: int, no_browser: bool, runs_dir: str | None) -> N
 
     app = create_app(cfg)
     url = f"http://{'127.0.0.1' if host == '0.0.0.0' else host}:{port}"
-    click.echo(f"OfficeAutoPilot 本地工作台启动中：{url}")
+    _emit_text(f"OfficeAutoPilot 本地工作台启动中：{url}")
 
     if not no_browser:
         def _open() -> None:
@@ -351,11 +406,11 @@ def cmd_template_inspect(template_file, excel_file, sheet_name, mappings, as_jso
     else:
         raise click.BadParameter("仅支持 .docx 或 .pptx 模板")
     if as_json:
-        click.echo(pf.model_dump_json(indent=2))
+        _emit_text(pf.model_dump_json(indent=2))
     else:
-        click.echo(f"模板类型：{pf.template_type}，数据行数：{pf.total_rows}")
-        click.echo(f"已匹配变量：{', '.join(pf.matched_vars) or '无'}")
-        click.echo(f"缺失变量  ：{', '.join(pf.missing_vars) or '无'}")
+        _emit_text(f"模板类型：{pf.template_type}，数据行数：{pf.total_rows}")
+        _emit_text(f"已匹配变量：{', '.join(pf.matched_vars) or '无'}")
+        _emit_text(f"缺失变量  ：{', '.join(pf.missing_vars) or '无'}")
 
 
 @template_group.command("render-word", help="使用 Excel 数据按 Word 模板批量套打。")
@@ -585,11 +640,11 @@ def pipeline_group() -> None:
 def cmd_pipeline_list(as_json):
     items = list_recipes()
     if as_json:
-        click.echo(json.dumps(items, ensure_ascii=False, indent=2))
+        _emit_text(json.dumps(items, ensure_ascii=False, indent=2))
     else:
         for it in items:
             tag = "内置" if it["builtin"] else "自定义"
-            click.echo(f"[{tag}] {it['id']} — {it['name']} ({it['step_count']} 步)")
+            _emit_text(f"[{tag}] {it['id']} — {it['name']} ({it['step_count']} 步)")
 
 
 @pipeline_group.command("validate", help="静态校验 YAML/JSON 配方文件。")
@@ -599,9 +654,9 @@ def cmd_pipeline_validate(recipe_file):
     errs = validate_recipe(spec)
     if errs:
         for e in errs:
-            click.echo(f"错误：{e}", err=True)
+            _emit_text(f"错误：{e}", err=True)
         sys.exit(1)
-    click.echo(f"配方校验通过：{spec.name}（{len(spec.steps)} 步）")
+    _emit_text(f"配方校验通过：{spec.name}（{len(spec.steps)} 步）")
 
 
 @pipeline_group.command("run", help="运行指定工作流配方。")
@@ -862,12 +917,12 @@ def cmd_watch_list(as_json):
     payload = {"rules": wm.list_rules(), "status": wm.status(),
                "actions": [{"value": k, "label": v["label"], "accept": v["accept"]} for k, v in WATCH_ACTIONS.items()]}
     if as_json:
-        click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+        _emit_text(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         st = payload["status"]
-        click.echo(f"后台轮询：{'运行中' if st['running'] else '未运行'} · 规则 {st['rules_total']} 条（启用 {st['rules_enabled']}）")
+        _emit_text(f"后台轮询：{'运行中' if st['running'] else '未运行'} · 规则 {st['rules_total']} 条（启用 {st['rules_enabled']}）")
         for r in payload["rules"]:
-            click.echo(f"  [{r['id']}] {r['name']} · {r['action']} · {r['watch_dir']} → {r['output_dir']}")
+            _emit_text(f"  [{r['id']}] {r['name']} · {r['action']} · {r['watch_dir']} → {r['output_dir']}")
 
 
 @watch_group.command("add", help="从 JSON 文件添加监控规则。")
@@ -877,7 +932,7 @@ def cmd_watch_add(rule_file, as_json):
     wm = _watch_manager()
     data = json.loads(Path(rule_file).read_text(encoding="utf-8"))
     rule = wm.add_rule(data)
-    click.echo(json.dumps(rule, ensure_ascii=False, indent=2) if as_json else f"已添加规则：{rule['id']} ({rule['name']})")
+    _emit_text(json.dumps(rule, ensure_ascii=False, indent=2) if as_json else f"已添加规则：{rule['id']} ({rule['name']})")
 
 
 @watch_group.command("remove", help="删除监控规则。")
@@ -885,7 +940,7 @@ def cmd_watch_add(rule_file, as_json):
 def cmd_watch_remove(rule_id):
     wm = _watch_manager()
     wm.remove_rule(rule_id)
-    click.echo(f"已删除规则：{rule_id}")
+    _emit_text(f"已删除规则：{rule_id}")
 
 
 @watch_group.command("scan", help="立即扫描一次（默认扫描全部启用规则）。")
@@ -896,11 +951,11 @@ def cmd_watch_scan(rule_id, force, as_json):
     wm = _watch_manager()
     res = wm.scan_once(rule_id, force=force)
     if as_json:
-        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+        _emit_text(json.dumps(res, ensure_ascii=False, indent=2))
     else:
-        click.echo(f"扫描完成：处理 {res['processed']}，失败 {res['errors']}，跳过 {res['skipped']}，未变化 {res['unchanged']}")
+        _emit_text(f"扫描完成：处理 {res['processed']}，失败 {res['errors']}，跳过 {res['skipped']}，未变化 {res['unchanged']}")
         for e in res.get("events", []):
-            click.echo(f"  [{e['status']}] {e['filename']} — {e.get('detail', '')}")
+            _emit_text(f"  [{e['status']}] {e['filename']} — {e.get('detail', '')}")
 
 
 @watch_group.command("run", help="前台轮询运行文件夹监控（Ctrl+C 停止）。")
@@ -911,9 +966,9 @@ def cmd_watch_run(rule_id, max_seconds, as_json):
     wm = _watch_manager()
     res = wm.run_forever(rule_id, max_seconds=max_seconds)
     if as_json:
-        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+        _emit_text(json.dumps(res, ensure_ascii=False, indent=2))
     else:
-        click.echo(f"监控结束：处理 {res['processed']}，失败 {res['errors']}，跳过 {res['skipped']}")
+        _emit_text(f"监控结束：处理 {res['processed']}，失败 {res['errors']}，跳过 {res['skipped']}")
 
 
 @watch_group.command("preset", help="一键生成示例监控规则与演示收件箱。")
@@ -922,9 +977,9 @@ def cmd_watch_preset(as_json):
     wm = _watch_manager()
     res = wm.create_demo_preset()
     if as_json:
-        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+        _emit_text(json.dumps(res, ensure_ascii=False, indent=2))
     else:
-        click.echo(f"已创建 {len(res['rules'])} 条示例规则，收件箱：{res['inbox']}")
+        _emit_text(f"已创建 {len(res['rules'])} 条示例规则，收件箱：{res['inbox']}")
 
 
 @watch_group.command("history", help="查看监控历史。")
@@ -934,10 +989,10 @@ def cmd_watch_history(limit, as_json):
     wm = _watch_manager()
     hist = wm.history(limit=limit)
     if as_json:
-        click.echo(json.dumps(hist, ensure_ascii=False, indent=2))
+        _emit_text(json.dumps(hist, ensure_ascii=False, indent=2))
     else:
         for e in hist:
-            click.echo(f"[{e['time']}] {e['status']} {e['filename']} — {e.get('detail', '')}")
+            _emit_text(f"[{e['time']}] {e['status']} {e['filename']} — {e.get('detail', '')}")
 
 
 if __name__ == "__main__":
