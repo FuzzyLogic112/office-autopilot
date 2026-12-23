@@ -42,7 +42,11 @@ def check_convert(json_path: str, pdf_path: str, needle: str) -> None:
     from pypdf import PdfReader
 
     text = PdfReader(str(p)).pages[0].extract_text() or ""
-    assert needle in text, f"expected text {needle!r} not found in PDF: {text[:200]!r}"
+    # Some LibreOffice/font combinations insert spaces between CJK glyphs
+    # (e.g. "录 用 通 知 书"); compare after stripping all whitespace.
+    compact_text = "".join(text.split())
+    compact_needle = "".join(needle.split())
+    assert compact_needle in compact_text, f"expected text {needle!r} not found in PDF: {text[:200]!r}"
     print("convert-pdf OK:", p.name, p.stat().st_size, "bytes; Chinese text extracted")
 
 
