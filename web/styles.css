@@ -829,6 +829,51 @@ html[data-style="aurora"] .hero h1 .hero-cn {
 .lo-box .lo-path { font-family: var(--font-mono); font-size: 11.5px; word-break: break-all; margin-top: 3px; }
 .meta-line { font-size: 11.5px; color: var(--c-muted); margin-top: 10px; }
 
+/* v1.1.1 开箱即用状态横幅 & 小白友好自检 */
+.ready-banner {
+  display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 14px;
+  border-radius: calc(var(--radius-card) - 1px);
+  background: var(--success-soft);
+  border: 1px solid color-mix(in srgb, var(--c-ok) 34%, var(--c-line));
+  color: var(--c-ok); box-shadow: var(--shadow-card);
+}
+.ready-ico {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 999px; background: var(--c-ok);
+  color: #fff; font-weight: 800; font-size: 15px;
+}
+.ready-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.45; min-width: 0; }
+.ready-text strong { font-size: 14px; letter-spacing: 0.01em; }
+.ready-sub { font-size: 12.3px; color: var(--text-2); }
+.friendly-status { display: flex; flex-direction: column; gap: 8px; }
+.friendly-row {
+  display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px;
+  border: 1px solid var(--c-line); border-radius: calc(var(--radius-card) - 1px);
+  background: var(--c-recessed); font-size: 12.8px;
+}
+.friendly-row > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.friendly-row strong { font-size: 13px; }
+.friendly-row span { color: var(--text-2); }
+.friendly-ico {
+  flex: none; width: 20px; height: 20px; border-radius: 999px; display: inline-flex;
+  align-items: center; justify-content: center; font-size: 12px; font-weight: 800; margin-top: 1px;
+}
+.friendly-ico.ok { background: var(--success-soft); color: var(--c-ok); border: 1px solid color-mix(in srgb, var(--c-ok) 34%, var(--c-line)); }
+.friendly-ico.warn { background: var(--amber-soft); color: var(--c-bronze-ink); border: 1px solid var(--amber-border); }
+.friendly-ico.miss { background: color-mix(in srgb, var(--c-danger) 12%, transparent); color: var(--c-danger); border: 1px solid color-mix(in srgb, var(--c-danger) 34%, var(--c-line)); }
+.tech-details { margin-top: 14px; border-top: 1px dashed var(--c-line-strong); padding-top: 10px; }
+.tech-details > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center; gap: 7px;
+  font-size: 12.6px; font-weight: 600; color: var(--text-2); user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.tech-details > summary::-webkit-details-marker { display: none; }
+.tech-details > summary::before { content: "▸"; font-size: 11px; transition: transform 0.25s var(--ease); color: var(--c-muted); }
+.tech-details[open] > summary::before { transform: rotate(90deg); }
+.tech-details > summary:hover { color: var(--c-forest); }
+.tech-details[open] > summary { margin-bottom: 8px; }
+.tech-details .pkg-list { margin-top: 2px; }
+
 .check-list { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .check-list li { padding-left: 20px; position: relative; font-size: 13px; color: var(--text-2); }
 .check-list li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--c-forest); font-weight: 700; }

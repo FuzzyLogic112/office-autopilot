@@ -19,6 +19,6 @@
 - jobs        本地任务日志
 """
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 APP_NAME = "OfficeAutoPilot"
 APP_NAME_CN = "办公自动驾驶"

@@ -1,5 +1,6 @@
 import io
 import json
+import sys
 import zipfile
 from pathlib import Path
 
@@ -314,6 +315,47 @@ def test_doctor_reports_pdf_packages_and_font():
 
     text = doctor_text(rep)
     assert "PDF 中文水印" in text
+
+
+def test_bundled_cjk_font_is_prioritized_without_system_fonts(monkeypatch):
+    """裸系统（没有任何系统 CJK 字体）也应优先命内置 wqy-zenhei.ttc。"""
+    font = Path(pdf.__file__).resolve().parent.parent / "assets" / "fonts" / "wqy-zenhei.ttc"
+    assert font.is_file() and font.stat().st_size > 1_000_000
+    monkeypatch.delenv("OAP_CJK_FONT", raising=False)
+    monkeypatch.setattr(pdf, "_FONT_STATE", None)
+    monkeypatch.setattr(pdf, "_CJK_FONT_CANDIDATES", [])
+    st = pdf.register_watermark_font()
+    assert st["embedded"] is True and st["bundled"] is True and st["source"] == "bundled"
+    assert Path(st["path"]).resolve() == font.resolve()
+    assert pdf.find_cjk_font() and Path(pdf.find_cjk_font()).resolve() == font.resolve()
+    status = pdf.cjk_font_status()
+    assert status["bundled"] is True and status["source"] == "bundled"
+    rep = doctor_report()
+    assert rep["pdf"]["watermark_font"]["bundled"] is True
+    assert rep["pdf"]["font_bundled"] is True
+    from engine.doctor import doctor_text
+
+    text = doctor_text(rep)
+    assert "内置中文字体" in text
+
+
+def test_bundled_font_resolves_from_pyinstaller_meipass(monkeypatch, tmp_path):
+    """PyInstaller 冻结后（sys.frozen + sys._MEIPASS）也能找到内置字体。"""
+    font = Path(pdf.__file__).resolve().parent.parent / "assets" / "fonts" / "wqy-zenhei.ttc"
+    meipass = tmp_path / "_MEI123"
+    (meipass / "assets" / "fonts").mkdir(parents=True)
+    (meipass / "assets" / "fonts" / "wqy-zenhei.ttc").symlink_to(font)
+    monkeypatch.delenv("OAP_CJK_FONT", raising=False)
+    monkeypatch.setattr(pdf, "_FONT_STATE", None)
+    monkeypatch.setattr(pdf, "_CJK_FONT_CANDIDATES", [])
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
+    monkeypatch.setattr(sys, "executable", str(meipass / "OfficeAutoPilot"), raising=False)
+    cands = pdf.bundled_cjk_fonts()
+    assert cands and Path(cands[0][0]).parent == (meipass / "assets" / "fonts")
+    st = pdf.register_watermark_font()
+    assert st["bundled"] is True and st["embedded"] is True
+    assert str(meipass) in st["path"]
 
 
 # ---------------------------------------------------------------------------

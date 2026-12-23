@@ -101,9 +101,16 @@
     <!-- ============ 01 总览 ============ -->
     <section class="panel active" id="panel-overview" role="tabpanel">
       <div class="hero card">
-        <div class="eyebrow mono">LOCAL OFFICE AUTOMATION WORKBENCH · v1.1</div>
+        <div class="eyebrow mono">LOCAL OFFICE AUTOMATION WORKBENCH · v1.1.1</div>
         <h1>OfficeAutoPilot <span class="hero-cn">办公自动驾驶</span></h1>
-        <p class="lead">一个纯本地、零 AI 的办公自动化套件：用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档，也覆盖日常的合并、拆分、清洗、替换、提取与汇总；v1.1 新增 <strong>PDF 工具箱</strong>（无需 LibreOffice）、<strong>Excel → 原生可编辑图表 PPT</strong> 与<strong>监控文件夹自动跑</strong>。所有规则都是确定性的，结果可预期、可复现。</p>
+        <p class="lead">一个纯本地、零 AI 的办公自动化套件：用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档，也覆盖日常的合并、拆分、清洗、替换、提取与汇总；v1.1 新增 <strong>PDF 工具箱</strong>（无需 LibreOffice）、<strong>Excel → 原生可编辑图表 PPT</strong> 与<strong>监控文件夹自动跑</strong>；v1.1.1 起连<strong>中文字体</strong>和<strong>便携版 LibreOffice</strong> 都打包内置，双击打开就能用。所有规则都是确定性的，结果可预期、可复现。</p>
+        <div class="ready-banner" id="ready-banner">
+          <span class="ready-ico" aria-hidden="true">✓</span>
+          <div class="ready-text">
+            <strong>开箱即用 · 无需安装 Python / Office，所有运行环境已内置</strong>
+            <span class="ready-sub" id="ready-sub">内置中文字体 · 内置便携 LibreOffice（含 Word/Excel/PPT 转 PDF）· 100% 本地离线</span>
+          </div>
+        </div>
         <div class="hero-badges">
           <span class="badge badge-green">Word .docx</span>
           <span class="badge badge-green">Excel .xlsx</span>
@@ -124,17 +131,23 @@
       </div>
 
       <div class="grid-2 mt">
-        <div class="card">
+        <div class="card" id="doctor-card">
           <div class="card-head">
             <div>
               <div class="eyebrow mono">SYSTEM DOCTOR</div>
-              <h2>环境自检</h2>
+              <h2>运行环境自检</h2>
             </div>
             <span class="badge badge-green" id="doctor-verdict">检查中…</span>
           </div>
-          <div id="doctor-packages" class="pkg-list"></div>
-          <div class="lo-box" id="doctor-libreoffice"></div>
-          <div id="doctor-meta" class="meta-line mono"></div>
+          <div class="friendly-status" id="doctor-friendly">
+            <div class="friendly-row"><span class="friendly-ico ok">✓</span><div><strong>核心运行环境</strong><span>所有组件均已内置，无需安装 Python / Office</span></div></div>
+          </div>
+          <details class="tech-details">
+            <summary>技术细节 · 内置组件与环境自检（普通用户无需查看）</summary>
+            <div id="doctor-packages" class="pkg-list"></div>
+            <div class="lo-box" id="doctor-libreoffice"></div>
+            <div id="doctor-meta" class="meta-line mono"></div>
+          </details>
         </div>
         <div class="card">
           <div class="card-head">
@@ -153,8 +166,8 @@
             <li>批处理工作流 = 本地 JSON 配方，失败自动回滚</li>
           </ul>
           <div class="divider"></div>
-          <div class="eyebrow mono">LIBREOFFICE（可选）</div>
-          <p class="body-text small">PDF 转换需要本机安装 LibreOffice。未安装时其余全部功能均可正常使用，界面会如实提示。</p>
+          <div class="eyebrow mono">LIBREOFFICE（PDF 转换 · 已内置）</div>
+          <p class="body-text small" id="lo-hint">完整安装包已内置便携版 LibreOffice，Word / Excel / PPT → PDF 转换开箱即用，无需另外安装。若使用精简版或源码运行，才需要另装 LibreOffice（可选，不影响其它任何功能）。</p>
         </div>
       </div>
 
@@ -209,8 +222,8 @@
         </button>
         <button class="feature card" data-goto="workflow">
           <div class="feature-num mono">08</div>
-          <h3>PDF 转换（可选）</h3>
-          <p>检测到本机 LibreOffice 时，可把 Word / Excel / PPT 批量转换为 PDF；未安装时明确提示，不会报错崩溃。</p>
+          <h3>PDF 转换（已内置）</h3>
+          <p>完整安装包已内置便携版 LibreOffice，开箱即可把 Word / Excel / PPT 批量转换为 PDF；若使用精简版会如实提示，不会报错崩溃。</p>
           <span class="feature-go">查看 →</span>
         </button>
       </div>

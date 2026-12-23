@@ -65,4 +65,16 @@ Excel / Word / PPT 工具箱、JSON 蓝图排版、工作流引擎与本地 Web 
 
 - 界面不加载任何外部字体或 CDN；CSS 使用操作系统本地字体栈（PingFang SC / Microsoft YaHei 等）。
 - 生成的 Office 文档内声明的中文字体为系统常见的 `Microsoft YaHei`（微软雅黑），在未安装该字体的系统上由 Office / LibreOffice 自动回退，不涉及字体文件分发。
-- PDF 中文水印（v1.1）：优先在运行时查找本机系统 CJK 字体（Linux：文泉驿 / Noto CJK，macOS：PingFang / STHeiti，Windows：微软雅黑 / 黑体 / 宋体，也可用环境变量 `OAP_CJK_FONT` 指定 `.ttf`/`.ttc`），仅将所选字体子集嵌入生成的 PDF；找不到任何系统 CJK 字体时退回 reportlab 内置 CID 字体 `STSong-Light`（不嵌入字形，由阅读器字体回退）。本项目不随包分发任何字体文件。
+- **内置开源中文字体（v1.1.1）**：随仓库与程序分发 [`assets/fonts/wqy-zenhei.ttc`](assets/fonts/wqy-zenhei.ttc)（WenQuanYi Zen Hei / 文泉驿正黑，约 17 MB），用于 PDF 中文水印，在没有任何系统 CJK 字体的 Windows / macOS / Linux 上也能稳定渲染并嵌入字形（PyInstaller 打包后位于 `_MEIPASS/assets/fonts/`）。
+  - 版权：2007–2009 Qianqian Fang and The WenQuanYi Project Board of Trustees；1998–2004 Koanughi Un；1999–2004 Tsong-Min Wu, Tsong-Huey Wu；2005 Tsong-Min Wu, Tsong-Huey Wu and Edward G.J. Lee；2004 Firefly；2002–2008 M+ FONTS PROJECT。
+  - 许可证：**GPL-2 with Font embedding exception and M+ FONTS License**。其中字体嵌入例外允许将本字体（或未修改部分）嵌入文档而不导致文档被 GPL 覆盖；本项目仅原样分发未修改的字体文件。
+  - 许可原文：`assets/fonts/wqy-zenhei.LICENSE.txt`（Debian `fonts-wqy-zenhei` copyright 原文）与 `assets/fonts/GPL-2.txt`（GPLv2 全文）；上游项目：<http://wenq.org/>。
+- PDF 中文水印（v1.1 起）：优先级为环境变量 `OAP_CJK_FONT` → 内置 `assets/fonts/wqy-zenhei.ttc` → 本机系统 CJK 字体（Linux：文泉驿 / Noto CJK，macOS：PingFang / STHeiti，Windows：微软雅黑 / 黑体 / 宋体）→ reportlab 内置 CID 字体 `STSong-Light`（不嵌入字形，由阅读器字体回退）。
+
+## 6. 随 Release 安装包分发的便携版 LibreOffice（v1.1.1）
+
+- Release 的三端安装包（Windows `.zip` / macOS `.zip`+`.dmg` / Linux `.tar.gz`）内包含从官方下载的便携版 LibreOffice（`vendor/libreoffice/` 或 `vendor/LibreOffice.app`），由 GitHub Actions 构建流水线下载官方发行包并解压/行政安装得到；**不进入 git 仓库**（`.gitignore` 已忽略 `vendor/`）。
+- 版本：LibreOffice `26.2.7`（<https://download.documentfoundation.org/libreoffice/stable/>）。
+- 许可证：Mozilla Public License Version 2.0（MPL-2.0），版权归 The Document Foundation 及贡献者所有；许可原文见 `vendor/libreoffice/LICENSE`（或冻结包内的 `LICENSE` / `NOTICE`）。
+- 用途：让非技术用户无需安装任何环境，即可使用「Word / Excel / PPT → PDF 转换」；程序通过 `engine/convert.py` 以无头模式（`--headless --convert-to pdf`）调用。
+- Linux 便携包另附少量从 Debian 官方仓库提取的运行时共享库（`vendor/libreoffice/lib/`，约 6 MB），用于在缺少这些库的精简 Linux 系统上也能运行 LibreOffice；各库版权与许可证见其各自开源许可（均为 LGPL-2.1 / MPL-2.0 / BSD-3-Clause / MIT / Apache-2.0 等兼容许可）。

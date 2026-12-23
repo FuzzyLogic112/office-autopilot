@@ -127,7 +127,34 @@ def _version() -> str:
 
         return __version__
     except Exception:
-        return "1.0.0"
+        return "1.1.1"
+
+
+def _pause_on_error() -> None:
+    """出错时停留等待用户按回车，Windows 双击运行时窗口不会一闪而过。"""
+    if os.environ.get("OAP_NO_PAUSE") == "1":
+        return
+    try:
+        if sys.stdin is not None and sys.stdin.isatty():
+            input("\n按回车键退出…")
+    except Exception:
+        pass
+
+
+def _friendly_error(exc: BaseException) -> None:
+    """把意外错误转成普通用户能看懂的中文提示，默认不输出吓人的堆栈。"""
+    print("", file=sys.stderr)
+    print("=" * 64, file=sys.stderr)
+    print("  很抱歉，OfficeAutoPilot 启动时遇到了问题。", file=sys.stderr)
+    print("  请先关闭本窗口，重新解压（或重新下载）安装包后再试一次。", file=sys.stderr)
+    print("  如仍然不行，请把下面这行信息发给提供给您本软件的人：", file=sys.stderr)
+    print(f"  技术信息：{type(exc).__name__}: {exc}", file=sys.stderr)
+    print("  （高级用户可设置环境变量 OAP_DEBUG=1 查看完整调试信息）", file=sys.stderr)
+    print("=" * 64, file=sys.stderr)
+    if os.environ.get("OAP_DEBUG") == "1":
+        import traceback
+
+        traceback.print_exc()
 
 
 def _launcher_parser() -> argparse.ArgumentParser:
@@ -162,17 +189,17 @@ def _run_desktop(args: argparse.Namespace) -> int:
     if args.port is not None:
         port = int(args.port)
         if not (1 <= port <= 65535):
-            print(f"✗ 无效端口：{port}（应为 1-65535）", file=sys.stderr)
+            print(f"提示：端口号 {port} 不正确（应为 1-65535）。", file=sys.stderr)
             return 2
         if not _port_is_free(host, port):
-            print(f"✗ 端口 {port} 已被占用；请换一个 --port，或不传 --port 让程序自动寻找空闲端口。",
+            print(f"提示：端口 {port} 已被其他程序占用；请换一个 --port，或不传 --port 让程序自动选择。",
                   file=sys.stderr)
             return 1
     else:
         try:
             port = _find_free_port(host, 8765)
         except RuntimeError as exc:
-            print(f"✗ 无法找到空闲端口：{exc}", file=sys.stderr)
+            print(f"提示：找不到空闲端口，请关闭占用端口的程序后再试。\n  {exc}", file=sys.stderr)
             return 1
 
     import server  # noqa: WPS433  （延迟导入，避免 CLI 子命令多加载 Flask）
@@ -188,18 +215,25 @@ def _run_desktop(args: argparse.Namespace) -> int:
 
         httpd = make_server(host, port, app, threaded=True)
     except Exception as exc:  # noqa: BLE001
-        print(f"✗ 启动本地服务失败：{exc}", file=sys.stderr)
+        print(f"提示：本地服务启动失败（{type(exc).__name__}: {exc}）。\n"
+              "  请关闭本窗口，重新解压安装包后再试一次。", file=sys.stderr)
+        if os.environ.get("OAP_DEBUG") == "1":
+            import traceback
+
+            traceback.print_exc()
         return 1
 
     url = f"http://{host}:{port}/"
     data_dir = os.environ.get("OAP_DATA_DIR") if args.data_dir is None else args.data_dir
     print("=" * 64, flush=True)
-    print(f"  {APP_NAME}（{APP_NAME_CN}）v{_version()} · 本地工作台", flush=True)
-    print(f"  访问地址：{url}", flush=True)
+    print(f"  OfficeAutoPilot（办公自动驾驶）v{_version()} 已启动", flush=True)
+    print(f"  请在浏览器中打开：{url}", flush=True)
+    print("  （如果浏览器没有自动打开，请把上面的网址复制到浏览器地址栏）", flush=True)
     if data_dir:
-        print(f"  数据目录：{data_dir}", flush=True)
-    print("  · 100% 本地运行 · 零 AI · 零外部 CDN · 仅监听本机回环地址", flush=True)
-    print("  · 按 Ctrl+C 停止服务", flush=True)
+        print(f"  文件与任务记录保存在：{data_dir}", flush=True)
+    print("  · 开箱即用：无需安装 Python / Office，所有运行环境已内置", flush=True)
+    print("  · 100% 本地运行 · 零 AI · 断网可用 · 仅监听本机回环地址", flush=True)
+    print("  · 使用期间请不要关闭本窗口；用完后关闭窗口或按 Ctrl+C 即可", flush=True)
     print("=" * 64, flush=True)
 
     if not args.no_browser:
@@ -256,10 +290,20 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    _raw_args = sys.argv[1:]
     try:
-        sys.exit(main())
+        _rc = int(main() or 0)
     except SystemExit:
         raise
     except KeyboardInterrupt:
         print("\n已取消", file=sys.stderr)
         sys.exit(130)
+    except Exception as _exc:  # noqa: BLE001
+        _friendly_error(_exc)
+        if not (_raw_args and _raw_args[0] in CLI_COMMANDS):
+            _pause_on_error()
+        sys.exit(1)
+    # 桌面模式（双击运行）出错时等待用户按回车，避免黑窗口一闪而过
+    if _rc != 0 and not (_raw_args and _raw_args[0] in CLI_COMMANDS):
+        _pause_on_error()
+    sys.exit(_rc)

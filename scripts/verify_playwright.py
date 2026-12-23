@@ -177,6 +177,27 @@ def main() -> int:
         check("标题包含 OfficeAutoPilot", "OfficeAutoPilot" in page.title())
         verdict = page.inner_text("#doctor-verdict")
         check("环境自检显示必需依赖就绪", "就绪" in verdict, verdict)
+        # ── v1.1.1 开箱即用小白友好总览 ──
+        banner = page.inner_text("#ready-banner")
+        check("开箱即用绿色横幅可见", "开箱即用 · 无需安装 Python / Office，所有运行环境已内置" in banner, banner[:90])
+        details_closed = page.evaluate("() => { const d = document.querySelector('.tech-details'); return !!d && !d.open; }")
+        check("技术细节默认折叠", details_closed)
+        summary_txt = page.inner_text(".tech-details > summary").strip()
+        check("技术细节折叠标题正确", summary_txt == "技术细节 · 内置组件与环境自检（普通用户无需查看）", summary_txt)
+        friendly = page.inner_text("#doctor-friendly")
+        check("小白友好自检显示内置中文字体", "已内置中文字体（文泉驿正黑）" in friendly, friendly[:140])
+        doc_api = page.evaluate("() => fetch('/api/doctor').then(r => r.json())")
+        if doc_api["data"]["libreoffice"].get("bundled"):
+            ready_sub = page.inner_text("#ready-sub")
+            check("完整版显示全部功能均已内置", "全部功能（含 Word/Excel/PPT 转 PDF）均已内置，打开即用" in ready_sub, ready_sub)
+            check("小白自检显示内置便携版 LibreOffice", "已内置便携版 LibreOffice" in friendly, friendly[:180])
+        page.click(".tech-details > summary")
+        page.wait_for_timeout(220)
+        pkg_rows = page.locator("#doctor-packages .pkg-row").count()
+        check("展开技术细节可查看内置组件清单",
+              page.evaluate("() => document.querySelector('.tech-details').open") and pkg_rows >= 10, f"rows={pkg_rows}")
+        page.click(".tech-details > summary")
+        page.wait_for_timeout(150)
         # 离线声明：页面中没有任何外部链接
         ext_links = page.eval_on_selector_all("a[href]", "els => els.map(e => e.href).filter(h => h.startsWith('http') && !h.startsWith(location.origin))")
         check("页面无外部链接", len(ext_links) == 0, str(ext_links[:3]))
@@ -289,7 +310,9 @@ def main() -> int:
         n_samples = page.locator("#sample-result .sample-item").count()
         check("生成 13 个示例文件", n_samples == 13, f"实际 {n_samples}")
         sr_text = page.inner_text("#sample-result")
-        check("示例已复制到 workspace/downloads", "downloads" in sr_text and "office-autopilot-samples" in sr_text)
+        check("示例已复制到本机 downloads 目录",
+              "downloads" in sr_text and ("office-autopilot-samples" in sr_text or "本机下载目录" in sr_text),
+              sr_text[:120])
         page.wait_for_timeout(300)
         shot(page, "02-desktop-overview-samples.png")
 
@@ -445,7 +468,8 @@ def main() -> int:
         page.wait_for_selector("#res-pdf-watermark.result.ok", timeout=25000)
         wm_text = page.inner_text("#res-pdf-watermark")
         check("PDF 中文水印应用到 3 页", "3 页" in wm_text and "内部资料" in wm_text, wm_text[:80])
-        check("PDF 水印中文使用系统嵌入字体", "已嵌入系统 CJK 字体" in wm_text, wm_text[:120])
+        check("PDF 水印中文使用嵌入字体（优先内置）",
+              "已嵌入内置中文字体" in wm_text or "已嵌入系统 CJK 字体" in wm_text, wm_text[:140])
         with page.expect_download(timeout=20000) as dl_wm_info:
             page.click("#res-pdf-watermark .dl-btn")
         dl_wm = dl_wm_info.value
@@ -538,6 +562,7 @@ def main() -> int:
         page.click('[data-theme-option="light"]')
         page.wait_for_timeout(700)
         shot(page, "v2-editorial-light.png")
+        publish_doc_shot("v2-editorial-light.png", "editorial-light.png")
         page.click('[data-style-option="hardware"]')
         page.wait_for_timeout(700)
         shot(page, "v2-hardware-light.png")

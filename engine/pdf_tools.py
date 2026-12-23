@@ -13,6 +13,7 @@ import io
 import os
 import re
 import shutil
+import sys
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -31,8 +32,22 @@ from .util import (
 PDF_EXT = ".pdf"
 
 # ---------------------------------------------------------------------------
-# CJK 字体定位（水印使用；优先嵌入系统字体，找不到时退回 reportlab 内置 CID 字体）
+# CJK 字体定位（水印使用）
+#
+# 优先级：
+#   1. 环境变量 OAP_CJK_FONT（用户显式指定）
+#   2. 随程序打包的内置字体 assets/fonts/wqy-zenhei.ttc
+#      （仓库开发模式与 PyInstaller 冻结后的 _MEIPASS 模式都能找到）
+#   3. 系统 CJK 字体
+#   4. reportlab 内置 CID 字体 STSong-Light（不嵌入字形）
+#
+# 内置字体让裸露的 Windows / macOS / Linux 机器无需安装任何系统字体，
+# 中文水印也能稳定渲染并嵌入 PDF。
 # ---------------------------------------------------------------------------
+_BUNDLED_CJK_FONTS: List[Tuple[str, int]] = [
+    ("wqy-zenhei.ttc", 0),
+]
+
 _CJK_FONT_CANDIDATES: List[Tuple[str, int]] = [
     # Linux（Debian/Ubuntu/Fedora/Arch 常见路径 + 本项目自检环境）
     ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
@@ -58,28 +73,66 @@ _CJK_FONT_CANDIDATES: List[Tuple[str, int]] = [
 _FONT_STATE: Optional[Dict[str, Any]] = None
 
 
+def _bundled_assets_dir() -> Optional[Path]:
+    """定位随程序分发的 assets/ 目录（兼容开发模式、PyInstaller _MEIPASS 与可执行文件旁）。"""
+    roots: List[Path] = []
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        roots.append(Path(getattr(sys, "_MEIPASS")))  # type: ignore[arg-type]
+    roots.append(Path(__file__).resolve().parent.parent)
+    try:
+        exe_dir = Path(sys.executable).resolve().parent
+        if exe_dir not in roots:
+            roots.append(exe_dir)
+    except Exception:
+        pass
+    for root in roots:
+        assets = root / "assets"
+        if (assets / "fonts").is_dir():
+            return assets
+    return None
+
+
+def bundled_cjk_fonts() -> List[Tuple[str, int]]:
+    """返回随程序打包的内置 CJK 字体列表（按优先级排序）。"""
+    assets = _bundled_assets_dir()
+    if not assets:
+        return []
+    fonts_dir = assets / "fonts"
+    out: List[Tuple[str, int]] = []
+    for fname, idx in _BUNDLED_CJK_FONTS:
+        p = fonts_dir / fname
+        if p.is_file():
+            out.append((str(p), idx))
+    if not out and fonts_dir.is_dir():
+        for p in sorted(fonts_dir.iterdir()):
+            if p.is_file() and p.suffix.lower() in (".ttf", ".ttc"):
+                out.append((str(p), 0))
+    return out
+
+
 def find_cjk_font() -> Optional[str]:
-    """返回可用的系统 CJK 字体文件路径（找不到返回 None）。"""
-    env = os.environ.get("OAP_CJK_FONT")
-    if env and Path(env).is_file():
-        return env
-    for path, _idx in _CJK_FONT_CANDIDATES:
+    """返回可用的 CJK 字体文件路径（优先内置字体，其次系统字体；找不到返回 None）。"""
+    for path, _idx, _source in _font_candidates():
         if Path(path).is_file():
             return path
     return None
 
 
-def _font_candidates() -> List[Tuple[str, int]]:
-    out: List[Tuple[str, int]] = []
+def _font_candidates() -> List[Tuple[str, int, str]]:
+    """返回 (字体路径, 子字体序号, 来源) 候选列表：环境变量 → 内置 → 系统。"""
+    out: List[Tuple[str, int, str]] = []
     env = os.environ.get("OAP_CJK_FONT")
     if env and Path(env).is_file():
-        out.append((env, 0))
-    out.extend(_CJK_FONT_CANDIDATES)
+        out.append((env, 0, "env"))
+    for path, idx in bundled_cjk_fonts():
+        out.append((path, idx, "bundled"))
+    for path, idx in _CJK_FONT_CANDIDATES:
+        out.append((path, idx, "system"))
     return out
 
 
 def register_watermark_font() -> Dict[str, Any]:
-    """注册水印字体并返回 ``{name, embedded, path, warning}``（结果缓存）。"""
+    """注册水印字体并返回 ``{name, embedded, path, source, bundled, warning}``（结果缓存）。"""
     global _FONT_STATE
     if _FONT_STATE is not None:
         return _FONT_STATE
@@ -87,14 +140,17 @@ def register_watermark_font() -> Dict[str, Any]:
     from reportlab.pdfbase.cidfonts import UnicodeCIDFont
     from reportlab.pdfbase.ttfonts import TTFont
 
-    for path, idx in _font_candidates():
+    for path, idx, source in _font_candidates():
         if not Path(path).is_file():
             continue
         name = "OAPCJK"
         try:
             if name not in pdfmetrics.getRegisteredFontNames():
                 pdfmetrics.registerFont(TTFont(name, path, subfontIndex=idx))
-            _FONT_STATE = {"name": name, "embedded": True, "path": path, "warning": None}
+            _FONT_STATE = {
+                "name": name, "embedded": True, "path": path, "source": source,
+                "bundled": source == "bundled", "warning": None,
+            }
             return _FONT_STATE
         except Exception:
             continue
@@ -104,8 +160,8 @@ def register_watermark_font() -> Dict[str, Any]:
         if name not in pdfmetrics.getRegisteredFontNames():
             pdfmetrics.registerFont(UnicodeCIDFont(name))
         _FONT_STATE = {
-            "name": name, "embedded": False, "path": None,
-            "warning": "未找到系统 CJK 字体，已使用内置 CID 字体（不嵌入字形，中文显示依赖阅读器字体回退；"
+            "name": name, "embedded": False, "path": None, "source": "cid", "bundled": False,
+            "warning": "未找到内置或系统 CJK 字体，已使用内置 CID 字体（不嵌入字形，中文显示依赖阅读器字体回退；"
                        "可设置环境变量 OAP_CJK_FONT 指向 .ttf/.ttc 字体文件）",
         }
     except Exception as exc:  # pragma: no cover - reportlab 必然带 CID 字体
@@ -116,7 +172,10 @@ def register_watermark_font() -> Dict[str, Any]:
 def cjk_font_status() -> Dict[str, Any]:
     """给 doctor 用的水印字体状态（不产生副作用之外的文件）。"""
     st = register_watermark_font()
-    return {"name": st["name"], "embedded": st["embedded"], "path": st["path"], "warning": st["warning"]}
+    return {
+        "name": st["name"], "embedded": st["embedded"], "path": st["path"],
+        "source": st.get("source"), "bundled": bool(st.get("bundled")), "warning": st["warning"],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -422,9 +481,11 @@ def pdf_watermark(path: "str | Path", out_path: "str | Path", text: str,
         warnings.append(font["warning"])
     return {
         "out": str(out), "pages": total, "text": text,
-        "font": {"name": font_name, "embedded": bool(font["embedded"]), "path": font["path"]},
+        "font": {"name": font_name, "embedded": bool(font["embedded"]), "path": font["path"],
+                 "source": font.get("source"), "bundled": bool(font.get("bundled"))},
         "font_embedded": bool(font["embedded"]),
         "font_path": font["path"],
+        "font_bundled": bool(font.get("bundled")),
         "opacity": opacity, "font_size": font_size, "angle": angle, "color": color,
         "size": out.stat().st_size, "size_human": human_size(out.stat().st_size),
         "warnings": warnings,

@@ -56,7 +56,8 @@ def doctor_report() -> Dict[str, Any]:
 
         pdf_font = cjk_font_status()
     except Exception as exc:  # noqa: BLE001
-        pdf_font = {"name": None, "embedded": False, "path": None, "warning": str(exc)}
+        pdf_font = {"name": None, "embedded": False, "path": None, "source": None,
+                    "bundled": False, "warning": str(exc)}
 
     return {
         "app": APP_NAME,
@@ -79,7 +80,9 @@ def doctor_report() -> Dict[str, Any]:
         "pdf": {
             "watermark_font": pdf_font,
             "cjk_embedded": bool(pdf_font.get("embedded")),
-            "note": "PDF 工具箱无需 LibreOffice；中文水印优先嵌入系统 CJK 字体，找不到时退回内置 CID 字体。",
+            "font_bundled": bool(pdf_font.get("bundled")),
+            "note": "PDF 工具箱无需 LibreOffice；中文水印优先嵌入随程序内置的文泉驿正黑字体（assets/fonts/wqy-zenhei.ttc），"
+                    "开箱即用、无需系统字体；也可用环境变量 OAP_CJK_FONT 指定其它 .ttf/.ttc 字体。",
         },
         "zero_ai": True,
         "offline": True,
@@ -105,14 +108,20 @@ def doctor_text(report: Dict[str, Any] | None = None) -> str:
         lines.append(f"  [{mark}] {p['name']:<13} {ver:<10} {p['purpose']}{tag}")
     lines.append("-" * 56)
     lo = r["libreoffice"]
-    if lo["available"]:
-        lines.append(f"LibreOffice  ✓ {lo['path']}  {lo['version'] or ''}")
+    if lo["available"] and lo.get("bundled"):
+        lines.append(f"LibreOffice  ✓ 内置便携版（开箱即用，无需安装）  {lo['path']}  {lo['version'] or ''}")
+    elif lo["available"] and lo.get("source") == "env":
+        lines.append(f"LibreOffice  ✓ 环境变量指定  {lo['path']}  {lo['version'] or ''}")
+    elif lo["available"]:
+        lines.append(f"LibreOffice  ✓ 系统已安装  {lo['path']}  {lo['version'] or ''}")
     else:
-        lines.append("LibreOffice  ✗ 未安装（PDF 转换不可用；其余功能正常）")
+        lines.append("LibreOffice  ○ 未内置 / 未安装（仅「Word/Excel/PPT → PDF 转换」需要；其余功能全部正常）")
     lines.append(f"  {lo['note']}")
     lines.append("-" * 56)
     pf = (r.get("pdf") or {}).get("watermark_font") or {}
-    if pf.get("embedded"):
+    if pf.get("embedded") and pf.get("bundled"):
+        lines.append(f"PDF 中文水印  ✓ 已内置中文字体（随程序打包，无需系统字体）  {pf.get('path')}")
+    elif pf.get("embedded"):
         lines.append(f"PDF 中文水印  ✓ 嵌入系统字体  {pf.get('path')}")
     elif pf.get("name"):
         lines.append(f"PDF 中文水印  ○ 内置 CID 字体 {pf['name']}（不嵌入字形，可设置 OAP_CJK_FONT 指定 .ttf/.ttc）")

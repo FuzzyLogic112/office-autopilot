@@ -492,33 +492,58 @@
       const rep = await api('/api/doctor');
       state.doctor = rep;
       const verdict = $('#doctor-verdict');
-      verdict.textContent = rep.all_required_ok ? '✓ 必需依赖就绪' : '✗ 缺少必需依赖';
+      verdict.textContent = rep.all_required_ok ? '✓ 内置依赖已就绪 · 开箱即用' : '✗ 缺少必需组件';
       verdict.className = 'badge ' + (rep.all_required_ok ? 'badge-green' : 'badge-red');
+
+      const lo = rep.libreoffice || {};
+      const font = (rep.pdf && rep.pdf.watermark_font) || {};
+      const ok = !!rep.all_required_ok;
+      const fontText = font.bundled
+        ? '✓ 已内置中文字体（文泉驿正黑），无需安装系统字体'
+        : (font.embedded ? '✓ 已启用系统字体' : '○ 退回内置 CID 字体');
+      const loText = lo.bundled
+        ? '✓ 已内置便携版 LibreOffice，打开即用'
+        : (lo.available ? '✓ 已检测到系统 LibreOffice' : '○ 可选功能未内置（其余功能全部正常）');
+      const friendly = $('#doctor-friendly');
+      if (friendly) {
+        friendly.innerHTML = `
+          <div class="friendly-row"><span class="friendly-ico ${ok ? 'ok' : 'miss'}">${ok ? '✓' : '✗'}</span><div><strong>核心运行环境</strong><span>${ok ? '所有组件均已内置，无需安装 Python / Office' : '部分必需组件缺失，请使用完整安装包'}</span></div></div>
+          <div class="friendly-row"><span class="friendly-ico ${font.embedded ? 'ok' : 'warn'}">${font.embedded ? '✓' : '○'}</span><div><strong>PDF 中文水印</strong><span>${esc(fontText)}</span></div></div>
+          <div class="friendly-row"><span class="friendly-ico ${lo.available ? 'ok' : 'warn'}">${lo.available ? '✓' : '○'}</span><div><strong>Word / Excel / PPT → PDF</strong><span>${esc(loText)}</span></div></div>`;
+      }
+      const readySub = $('#ready-sub');
+      if (readySub) {
+        readySub.textContent = lo.bundled
+          ? '全部功能（含 Word/Excel/PPT 转 PDF）均已内置，打开即用 · 内置中文字体 · 100% 本地离线'
+          : '核心功能与中文字体已内置 · Word/Excel/PPT → PDF 转换需安装 LibreOffice（可选）';
+      }
+
       $('#doctor-packages').innerHTML = rep.packages.map((p) => {
-        const st = p.installed ? '<span class="pkg-state ok">✓ 已安装</span>`' : (p.required ? '<span class="pkg-state miss">✗ 缺失</span>' : '<span class="pkg-state opt">○ 未安装（可选）</span>');
         return `<div class="pkg-row"><span class="pkg-name">${esc(p.name)}</span><span class="pkg-ver">${esc(p.version || '—')}</span><span class="pkg-purpose">${esc(p.purpose)}${p.required ? '' : ' · 可选'}</span>${p.installed ? '<span class="pkg-state ok">✓</span>' : (p.required ? '<span class="pkg-state miss">✗ 必需</span>' : '<span class="pkg-state opt">○ 可选</span>')}</div>`;
       }).join('');
-      const lo = rep.libreoffice;
       const loBox = $('#doctor-libreoffice');
-      if (lo.available) {
+      if (lo.available && lo.bundled) {
         loBox.className = 'lo-box ok';
-        loBox.innerHTML = `<strong>LibreOffice ✓ 已安装</strong> · 可批量转换 PDF<div class="lo-path">${esc(lo.path)} ${esc(lo.version || '')}</div>`;
+        loBox.innerHTML = `<strong>LibreOffice ✓ 已内置便携版（开箱即用，无需安装）</strong> · 可批量转换 PDF<div class="lo-path">${esc(lo.path)} ${esc(lo.version || '')}</div>`;
+      } else if (lo.available) {
+        loBox.className = 'lo-box ok';
+        loBox.innerHTML = `<strong>LibreOffice ✓ 已检测到（${lo.source === 'env' ? '环境变量指定' : '系统安装'}）</strong> · 可批量转换 PDF<div class="lo-path">${esc(lo.path)} ${esc(lo.version || '')}</div>`;
       } else {
         loBox.className = 'lo-box warn';
-        loBox.innerHTML = `<strong>LibreOffice ✗ 未检测到</strong> —— PDF 转换不可用，其余功能全部正常。<div class="lo-path">${esc(lo.note)}</div>`;
+        loBox.innerHTML = `<strong>LibreOffice ○ 未内置 / 未检测到</strong> —— PDF 转换不可用，其余功能全部正常。<div class="lo-path">${esc(lo.note)}</div>`;
       }
       $('#doctor-meta').textContent = `Python ${rep.python.version} · ${rep.platform.system} ${rep.platform.machine} · ${rep.app} v${rep.version}`;
       $('#zero-ai-text').textContent = rep.zero_ai_statement;
       // 侧边栏
       const dotCore = $('#dot-core');
       dotCore.className = 'dot ' + (rep.all_required_ok ? 'ok' : 'err');
-      dotCore.nextElementSibling.textContent = rep.all_required_ok ? '核心依赖已就绪' : '核心依赖缺失';
+      dotCore.nextElementSibling.textContent = rep.all_required_ok ? '内置运行环境已就绪' : '核心依赖缺失';
       const dotLo = $('#dot-lo');
       dotLo.className = 'dot ' + (lo.available ? 'ok' : 'warn');
-      dotLo.nextElementSibling.textContent = lo.available ? 'LibreOffice 可用（PDF 转换）' : 'LibreOffice 未安装（PDF 转换不可用）';
+      dotLo.nextElementSibling.textContent = lo.bundled ? 'LibreOffice 已内置（PDF 转换可用）' : (lo.available ? 'LibreOffice 可用（PDF 转换）' : 'LibreOffice 未内置（PDF 转换可选）');
       // 工作流 PDF 区域
       const badge = $('#lo-badge');
-      badge.textContent = lo.available ? '✓ 已检测到 LibreOffice' : '○ 未安装（不影响其它功能）';
+      badge.textContent = lo.bundled ? '✓ 已内置便携版 LibreOffice' : (lo.available ? '✓ 已检测到 LibreOffice' : '○ 未安装（不影响其它功能）');
       badge.className = 'badge ' + (lo.available ? 'badge-green' : 'badge-amber');
       $('#lo-note').textContent = lo.note;
     } catch (err) {
@@ -1503,7 +1528,7 @@
             return {
               title: `水印添加完成：${d.pages} 页`,
               stats: [{ label: '页数', value: String(d.pages) }, { label: '水印文字', value: d.text, small: true },
-                { label: '透明度', value: String(d.opacity) }, { label: '字体', value: d.font_embedded ? '已嵌入系统 CJK 字体' : '内置 CID 字体（未嵌入）', small: true }],
+                { label: '透明度', value: String(d.opacity) }, { label: '字体', value: d.font_bundled ? '已嵌入内置中文字体（文泉驿正黑）' : (d.font_embedded ? '已嵌入系统 CJK 字体' : '内置 CID 字体（未嵌入）'), small: true }],
               warnings: d.warnings || [], downloads: d.downloads || [],
             };
           });

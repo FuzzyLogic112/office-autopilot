@@ -89,6 +89,28 @@ def test_health_doctor_and_404(app_env):
     assert nf.status_code == 404 and nf.get_json()["ok"] is False
 
 
+def test_overview_open_box_friendly_doctor_ui(app_env):
+    """v1.1.1：开箱即用绿色横幅 + 技术细节折叠区 + 小白友好自检。"""
+    c = app_env["client"]
+    html = c.get("/").get_data(as_text=True)
+    assert "开箱即用 · 无需安装 Python / Office，所有运行环境已内置" in html
+    assert "技术细节 · 内置组件与环境自检（普通用户无需查看）" in html
+    assert "<details" in html and "<summary>" in html
+    assert 'class="ready-banner"' in html and 'id="doctor-friendly"' in html
+    assert "已内置中文字体" in html or "内置中文字体" in html
+    assert "v1.1.1" in html
+    js = c.get("/static/app.js").get_data(as_text=True)
+    assert "全部功能（含 Word/Excel/PPT 转 PDF）均已内置，打开即用" in js
+    assert "已内置中文字体" in js and "已内置便携版 LibreOffice" in js
+    css = c.get("/static/styles.css").get_data(as_text=True)
+    assert ".ready-banner" in css and ".tech-details" in css and ".friendly-row" in css
+    d = c.get("/api/doctor").get_json()["data"]
+    assert d["pdf"]["watermark_font"]["bundled"] is True
+    assert d["pdf"]["font_bundled"] is True
+    assert "bundled" in d["libreoffice"]
+    assert d["libreoffice"]["source"] in (None, "bundled", "system", "env")
+
+
 # ---------------------------------------------------------------------------
 # 示例与上传
 # ---------------------------------------------------------------------------

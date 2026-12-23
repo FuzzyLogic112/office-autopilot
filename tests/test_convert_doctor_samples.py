@@ -150,3 +150,103 @@ def test_jobs_log(tmp_path):
     # 损坏的日志文件不崩溃
     f.write_text("{broken", encoding="utf-8")
     assert load_jobs(f) == []
+
+
+def _bundled_rel_for_platform() -> Path:
+    import platform
+
+    system = platform.system()
+    if system == "Windows":
+        return Path("vendor") / "libreoffice" / "program" / "soffice.exe"
+    if system == "Darwin":
+        return Path("vendor") / "LibreOffice.app" / "Contents" / "MacOS" / "soffice"
+    return Path("vendor") / "libreoffice" / "program" / "soffice"
+
+
+def test_bundled_portable_libreoffice_detected_first(monkeypatch, tmp_path):
+    """可执行文件旁的 vendor/ 便携版 LibreOffice 优先于系统安装。"""
+    import engine.convert as cv
+
+    stage = tmp_path / "OfficeAutoPilot-Linux-x64"
+    fake = stage / _bundled_rel_for_platform()
+    fake.parent.mkdir(parents=True)
+    fake.write_text("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'LibreOffice Portable 26.2'; fi\nexit 0\n",
+                    encoding="utf-8")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    (stage / "OfficeAutoPilot").write_bytes(b"x")
+    monkeypatch.delenv("OAP_SOFFICE", raising=False)
+    monkeypatch.setattr(cv, "_runtime_base_dirs", lambda: [stage])
+    monkeypatch.setattr(cv.shutil, "which", lambda name: "/usr/bin/soffice" if name == "soffice" else None)
+    info = cv.find_soffice_info()
+    assert info["source"] == "bundled" and info["bundled"] is True
+    assert Path(info["path"]) == fake
+    assert cv.find_soffice() == str(fake)
+    st = cv.get_libreoffice_status()
+    assert st["available"] is True and st["bundled"] is True and st["source"] == "bundled"
+    assert "内置" in st["note"] and "LibreOffice" in st["version"]
+    rep = doctor_report()
+    assert rep["libreoffice"]["bundled"] is True and rep["libreoffice"]["source"] == "bundled"
+    assert "内置便携版" in doctor_text(rep)
+
+
+def test_libreoffice_falls_back_to_system_when_no_bundled(monkeypatch, tmp_path):
+    import engine.convert as cv
+
+    monkeypatch.delenv("OAP_SOFFICE", raising=False)
+    monkeypatch.setattr(cv, "_runtime_base_dirs", lambda: [tmp_path / "empty"])
+    monkeypatch.setattr(cv.shutil, "which", lambda name: "/opt/fake/soffice" if name == "soffice" else None)
+    info = cv.find_soffice_info()
+    assert info["source"] == "system" and info["bundled"] is False
+    assert info["path"] == "/opt/fake/soffice"
+
+
+def test_missing_libreoffice_reports_missing_state(monkeypatch, tmp_path):
+    import engine.convert as cv
+
+    monkeypatch.delenv("OAP_SOFFICE", raising=False)
+    monkeypatch.setattr(cv, "_runtime_base_dirs", lambda: [tmp_path / "empty"])
+    monkeypatch.setattr(cv.shutil, "which", lambda name: None)
+    monkeypatch.setattr(cv, "_system_soffice_candidates", lambda: [])
+    st = cv.get_libreoffice_status()
+    assert st["available"] is False and st["bundled"] is False and st["source"] is None
+    assert "LibreOffice" in st["note"]
+    rep = doctor_report()
+    assert rep["libreoffice"]["bundled"] is False
+
+
+@pytest.mark.skipif(__import__("platform").system() != "Linux", reason="LD_LIBRARY_PATH 仅 Linux")
+def test_convert_to_pdf_auto_uses_bundled_and_extra_libs(monkeypatch, tmp_path):
+    """自动选中内置便携版，并把 vendor/libreoffice/lib 加进 LD_LIBRARY_PATH。"""
+    import engine.convert as cv
+
+    stage = tmp_path / "stage"
+    prog = stage / "vendor" / "libreoffice" / "program"
+    lib = stage / "vendor" / "libreoffice" / "lib"
+    prog.mkdir(parents=True)
+    lib.mkdir(parents=True)
+    log = tmp_path / "ldlog.txt"
+    script = f"""#!/bin/sh
+if [ "$1" = "--version" ]; then echo "LibreOffice Portable 26.2"; exit 0; fi
+echo "$LD_LIBRARY_PATH" > "{log}"
+out=""; prev=""; last=""
+for arg in "$@"; do
+  if [ "$prev" = "--outdir" ]; then out="$arg"; fi
+  prev="$arg"; last="$arg"
+done
+base=$(basename "$last"); stem="${{base%.*}}"
+printf '%%PDF-1.4 fake' > "$out/$stem.pdf"
+exit 0
+"""
+    fake = prog / "soffice"
+    fake.write_text(script, encoding="utf-8")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.delenv("OAP_SOFFICE", raising=False)
+    monkeypatch.setattr(cv, "_runtime_base_dirs", lambda: [stage])
+    monkeypatch.setattr(cv.shutil, "which", lambda name: None)
+    a = tmp_path / "a.docx"
+    a.write_bytes(b"x")
+    res = convert_to_pdf(a, tmp_path / "out")
+    assert res["converted"] == 1 and res["failed"] == 0
+    assert (tmp_path / "out" / "a.pdf").read_bytes() == b"%PDF-1.4 fake"
+    ld = log.read_text(encoding="utf-8").strip()
+    assert str(lib.resolve()) in ld and str(prog.resolve()) in ld

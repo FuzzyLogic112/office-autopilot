@@ -23,6 +23,9 @@ dist/
 dist-release/
 *.spec.bak
 
+# 本地便携版 LibreOffice / 第三方大体积运行库（只随 Release 打包，不进 git）
+vendor/
+
 # 系统 / 编辑器文件
 .DS_Store
 Thumbs.db

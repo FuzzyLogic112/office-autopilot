@@ -5,6 +5,8 @@
 > 用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档；同时覆盖日常的合并、拆分、清洗、替换、提取、汇总、PDF 处理（合并 / 拆分抽页 / 中文水印 / AES-256 加密解密 / 提取文字与表格）、Excel 直出带可编辑图表的 PPT，以及监控文件夹自动处理流水线。
 > 所有规则都是**确定性**的：不调用任何 AI / LLM 接口，不上传任何文件，不加载任何外部 CDN，断网也能用。
 
+> 👉 **不想碰命令行？** 下载 Release 安装包，按 [`使用说明-打开即用.txt`](使用说明-打开即用.txt) 走「小白 3 步」即可——**无需安装 Python / Office / LibreOffice / 字体**，双击打开就能用。
+
 <p align="center">
   <img src="docs/screenshots/editorial-light.png" width="100%" alt="OfficeAutoPilot 本地 Web 工作台 · 社论编辑风（浅色）总览">
   <br><sub>▲ 本地 Web 工作台「01 总览 / 快速上手」——社论编辑风 · 浅色（默认风格）</sub>
@@ -14,6 +16,13 @@
 - 统一命令行 CLI（全部子命令支持 `--json` 与规范退出码 `0/1/2`）
 - 纯 Python 引擎（`engine/`），可直接作为库调用
 - 基于开源项目 [`dream-zjk/officekit`](https://github.com/dream-zjk/officekit)（MIT）二次开发，许可证与依赖声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+
+**v1.1.1 新增（真正零安装）**
+
+- 🔤 **内置开源中文字体（文泉驿正黑 `assets/fonts/wqy-zenhei.ttc`）**：随仓库与可执行文件一起分发，PDF 中文水印在裸 Windows / macOS / Linux 上也能稳定渲染并嵌入字形，不依赖任何系统字体；PyInstaller 打包时进入 `_MEIPASS/assets/fonts/`。
+- 📦 **内置便携版 LibreOffice（`vendor/libreoffice/`）**：Release 安装包里直接带有官方便携版 LibreOffice（三端 CI 流水线自动下载并装入），Word / Excel / PPT → PDF 转换同样开箱即用、无需用户安装；`doctor` 会明确区分 `bundled`（内置便携版）/ `system` / `missing`。
+- 🧑‍🏫 **小白友好总览**：首页新增绿色「开箱即用 · 无需安装 Python / Office，所有运行环境已内置」状态横幅；原始依赖清单折叠进「技术细节 · 内置组件与环境自检（普通用户无需查看）」，并新增 [`使用说明-打开即用.txt`](使用说明-打开即用.txt)。
+- 🪟 **更友好的启动提示**：`launcher.py` 出错时用通俗中文提示并等待回车（Windows 双击窗口不会一闪而过；高级用户可设 `OAP_DEBUG=1` 查看堆栈）。
 
 **v1.1.0 新增（零 AI 三件套）**
 
@@ -58,6 +67,9 @@
 ---
 
 ## 1. 快速开始
+
+### 下载即用（推荐给非技术用户）
+打开 Releases 下载对应平台的安装包 → 解压 → 双击 `OfficeAutoPilot`（Windows 为 `.exe`）。详细 3 步见 [`使用说明-打开即用.txt`](使用说明-打开即用.txt)。安装包已内置 Python 运行时、依赖库、中文字体与便携版 LibreOffice，无需安装任何东西。
 
 ### 环境要求
 - Python **3.9+**（在 3.12 上完成全部测试）
@@ -106,6 +118,8 @@ office-autopilot/
 ├── make_samples.py              示例文件生成器（= cli.py make-samples）
 ├── requirements.txt
 ├── README.md / LICENSE / THIRD_PARTY_NOTICES.md
+├── 使用说明-打开即用.txt          小白 3 步使用说明（随 Release 安装包分发）
+├── assets/fonts/                内置开源中文字体 wqy-zenhei.ttc（GPLv2 + 字体嵌入例外 / M+ FONTS License）与许可文本
 ├── docs/screenshots/            README 界面预览插图（9 张，三风格 + 功能实拍 + v1.1 新功能 + 移动端）
 ├── officekit/                   原样收录的 officekit 核心（MIT，保留其 LICENSE）
 ├── engine/                      纯确定性引擎（零 AI）
@@ -121,8 +135,8 @@ office-autopilot/
 │   ├── pdf_tools.py             PDF 合并 / 拆分 / 中文水印 / 加密解密 / 提取文字表格 / 检查（v1.1）
 │   ├── watcher.py               监控文件夹自动跑：规则 / 指纹去重 / 归档隔离 / 后台轮询（v1.1）
 │   ├── workflow.py              JSON 批处理配方引擎（失败回滚）
-│   ├── convert.py               LibreOffice PDF 转换（可选）
-│   ├── doctor.py                环境自检（含 PDF 依赖与水印字体状态）
+│   ├── convert.py               LibreOffice PDF 转换（优先内置便携版 vendor/libreoffice，其次系统安装）
+│   ├── doctor.py                环境自检（含 PDF 依赖、内置水印字体与 LibreOffice bundled/system/missing 状态）
 │   ├── samples.py               中文业务示例生成器
 │   └── jobs.py                  本地任务日志
 ├── web/                         单页前端（原生 HTML/CSS/JS，无框架、无 CDN）
@@ -132,7 +146,8 @@ office-autopilot/
 ├── sample_data/                 已生成的示例文件（可直接使用）
 ├── recipes/                     示例工作流配方
 ├── scripts/verify_playwright.py Playwright 无头浏览器端到端验证脚本
-├── tests/                       pytest 测试套件（147 个测试）
+├── scripts/ci_smoke_check.py    CI 冒烟断言（内置字体 / 内置 LibreOffice / 真实 convert-pdf）
+├── tests/                       pytest 测试套件（154 个测试）
 └── data/                        运行时数据（上传 uploads/、输出 outputs/、日志 jobs.json、用户配方 recipes/、监控规则与历史）——可随时删除
 ```
 
@@ -151,7 +166,7 @@ office-autopilot/
 
 | 页签 | 功能 |
 |---|---|
-| **01 总览 / 快速上手** | 环境自检（依赖库、LibreOffice 状态）、零 AI 离线声明、**一键「生成并体验示例文件」**、六个工作区入口、最近任务日志 |
+| **01 总览 / 快速上手** | 开箱即用绿色状态横幅、小白友好自检（核心环境 / 中文字体 / PDF 转换）+ 可折叠的技术细节（依赖库、LibreOffice 状态）、零 AI 离线声明、**一键「生成并体验示例文件」**、八个工作区入口、最近任务日志 |
 | **02 模板批量生成** | 拖拽上传模板（.docx/.pptx/.xlsx）+ 数据源（.xlsx/.csv）→ 自动识别 `{{占位符}}` → 列映射表（可手动改）→ 数据预览 → 文件名规则（如 `录用通知书_{{姓名}}.docx`）→ 一键生成 N 份并下载 ZIP；内置 Word / PPT 示例预设 |
 | **03 Excel 工具** | 合并（纵向追加按表头对齐 / 一文件一工作表）、按列拆分（自动打包 ZIP）、数据清洗（去空格 / 删空行 / 按列去重 / 日期与数字规范化）、多文件分组汇总（sum/avg/count/min/max，带样式报表） |
 | **04 Word 工具** | 合并（分页符可选）、批量查找替换（预览差异 / 正则 / 忽略大小写 / 保留 run 格式）、提取全部表格到多工作表 `.xlsx`、提取内嵌图片为 ZIP、文档检查（大纲 / 统计 / 占位符 / 问题） |
@@ -337,8 +352,8 @@ python cli.py serve --port 8765
 示例配方：`sample_data/示例工作流.json` / `recipes/示例_月底报表自动化.json`（合并 3 份月报 → 清洗去重 → 部门汇总 → 生成 12 份录用通知书 → 年份批量替换 → 生成 7 页季度汇报 PPT）。
 
 ### 5.7 PDF 转换（`engine/convert.py`）
-调用本机 `soffice --headless --convert-to pdf`（支持环境变量 `OAP_SOFFICE` 指定路径）。
-未安装时：`doctor` 显示「未检测到 LibreOffice」，Web 与 CLI 返回明确的 `libreoffice_not_found` 提示，**不会崩溃，不影响其它功能**。
+调用 `soffice --headless --convert-to pdf`。查找顺序：环境变量 `OAP_SOFFICE`（显式指定）→ **随程序内置的便携版 LibreOffice**（`vendor/libreoffice/program/soffice`、`vendor/libreoffice/soffice`、`vendor/LibreOffice.AppImage`；Windows 为 `vendor/libreoffice/program/soffice.exe` / `vendor/LibreOfficePortable/App/libreoffice/program/soffice.exe`；macOS 为 `vendor/LibreOffice.app/Contents/MacOS/soffice`，支持 `_MEIPASS` / 可执行文件旁 / 仓库根目录）→ 系统安装的 LibreOffice。
+`doctor` 会明确报告 `libreoffice.source`：`bundled`（内置便携版，开箱即用）/ `system` / `env` / `null`（missing）。未找到时 Web 与 CLI 返回明确的 `libreoffice_not_found` 提示，**不会崩溃，不影响其它功能**。
 
 ### 5.8 PDF 工具箱（`engine/pdf_tools.py` · v1.1，无需 LibreOffice）
 
@@ -346,7 +361,7 @@ python cli.py serve --port 8765
 
 - **合并**：按顺序合并多个 PDF，保留原页面内容；加密 PDF 提供 `password` 可自动解密后合并，否则明确报 `pdf_encrypted`。
 - **拆分抽页**：`single` 每页一个 PDF；`ranges` 按 `1-3,5,8-10`（支持中文逗号 / 破折号 / 全角数字）每段一个 PDF；`chunks` 每 N 页一组；产出多于 1 个文件自动打包 ZIP。
-- **文字水印**：所有页面居中叠加半透明对角文字（默认 45°、透明度 0.15、字号 48），支持中文 / 英文；过长自动等比缩小。中文优先嵌入系统 CJK 字体（文泉驿 / Noto CJK / PingFang / 微软雅黑等，可用 `OAP_CJK_FONT` 指定），找不到时退回 reportlab 内置 `STSong-Light` CID 字体并在结果 / doctor 中如实提示（不嵌入字形）。
+- **文字水印**：所有页面居中叠加半透明对角文字（默认 45°、透明度 0.15、字号 48），支持中文 / 英文；过长自动等比缩小。中文优先嵌入**随程序内置的文泉驿正黑字体（`assets/fonts/wqy-zenhei.ttc`）**，在裸系统上开箱即用；也可用 `OAP_CJK_FONT` 指定其它 `.ttf`/`.ttc`（其次才查找系统 CJK 字体），实在找不到时退回 reportlab 内置 `STSong-Light` CID 字体并在结果 / doctor 中如实提示（不嵌入字形）。
 - **加密 / 解密**：默认 AES-256（缺少 cryptography 时自动回退 AES-128）；密码错误返回 `wrong_password`；对未加密 PDF 解密会原样另存并提示。
 - **提取文字**：pdfplumber 逐页提取 → `.txt`（`===== 第 N 页 =====` 分隔）或 `.md`（`## 第 N 页` 标题）；无文字（扫描件）时给出 warning。
 - **提取表格**：pdfplumber 表格识别 → 带样式 `.xlsx`：`per_table` 每表一个工作表（另附「目录」表：页码 / 表序号 / 行数 / 列数 / 工作表），`merged` 全部合并到一个工作表；表头深绿白字、隔行浅色、数值千分位格式、自动列宽；无表格时生成说明表并 warning。
@@ -400,10 +415,10 @@ python cli.py serve --port 8765
 
 ## 7. 测试与验证
 
-### 7.1 pytest（147 个测试全部通过）
+### 7.1 pytest（154 个测试全部通过）
 
 ```bash
-python -m pytest -q          # 147 passed（v1.0 原有 104 个 + v1.1 新增 43 个）
+python -m pytest -q          # 154 passed（v1.0 原有 104 个 + v1.1 新增 43 个 + v1.1.1 新增 7 个）
 ```
 
 覆盖：`engine/util.py`（格式化、清洗、ZIP、AtomicDir / AtomicBatch 回滚，含替换中途失败恢复）、`inspect`（docx/pptx/xlsx/csv/pdf、损坏文件、占位符扫描）、
@@ -414,14 +429,14 @@ python -m pytest -q          # 147 passed（v1.0 原有 104 个 + v1.1 新增 43
 `chart_ppt`（预览与列推断、四种图表类型与原生 chart XML / 系列 / 数值校验、sum/avg/count 聚合与分组、三主题、饼图多系列告警、CSV、超过 30 行截断、错误矩阵、API 与 CLI）、
 `watcher`（规则 CRUD 与校验矩阵、指纹去重与修改后重处理、归档 / 错误隔离 / skipped、100 条历史上限、六种动作、后台轮询启停、示例预设、API 与 CLI）、
 `workflow`（校验、别名、样例 6 步端到端、dry-run 不落盘、失败整体回滚、通配符与步骤间暂存衔接、全部 op）、
-`convert`（假 soffice 脚本验证成功/失败路径与未安装提示）、`doctor`、`samples`、`jobs`、全部 CLI 子命令的 `--json` 与退出码 0/1/2、全部 Web API 端点（含上传校验、路径穿越防护、下载内容校验、工作流 CRUD、监控规则与历史、安全测试）。
+`convert`（假 soffice 脚本验证成功/失败路径与未安装提示、内置便携版 LibreOffice 优先探测与 `source=bundled`、无内置时回退系统、Linux 下自动追加 `vendor/libreoffice/lib` 到 `LD_LIBRARY_PATH`）、`pdf_tools` 内置字体优先（无系统字体、`_MEIPASS` 冻结模式、doctor 报告 bundled）、`doctor`、`samples`、`jobs`、`使用说明`与小白友好总览静态结构、全部 CLI 子命令的 `--json` 与退出码 0/1/2、全部 Web API 端点（含上传校验、路径穿越防护、下载内容校验、工作流 CRUD、监控规则与历史、安全测试）。
 
-### 7.2 Playwright 无头 Chromium 端到端验证（109/109 通过）
+### 7.2 Playwright 无头 Chromium 端到端验证（116/116 通过）
 
-验证环境：Chromium (Playwright 1.66.1) 无头模式；服务端 `python server.py --port 8791 --no-browser --data-dir data_pwtest`。
+验证环境：Chromium (Playwright 1.66.1) 无头模式；v1.1.1 直接针对 **Linux x64 发行版可执行文件**（`dist-release/OfficeAutoPilot-Linux-x64/OfficeAutoPilot --no-browser --port 8791 --data-dir ...`，内置中文字体 + 内置便携版 LibreOffice）运行。
 
 ```bash
-python server.py --port 8791 --no-browser &
+./OfficeAutoPilot --no-browser --port 8791 --data-dir /tmp/oap_pwdata &
 # 若系统缺少浏览器依赖库，可指定：
 #   export LD_LIBRARY_PATH=/path/to/sysroot/usr/lib/x86_64-linux-gnu
 #   export PLAYWRIGHT_BROWSERS_PATH=/path/to/browsers
@@ -429,9 +444,9 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
   --out-dir ../office-autopilot-screenshots
 ```
 
-验证结果（`office-autopilot-screenshots/verify-report.json`，脚本同时将 3 张新版功能截图发布到 `docs/screenshots/`）：
+验证结果（`office-autopilot-screenshots/verify-report.json`，脚本同时将 4 张截图发布到 `docs/screenshots/`，其中 `editorial-light.png` 为 v1.1.1 新版总览）：
 
-- **109 项检查全部通过**：三风格 × 浅 / 深 6 组合 token（纸色、圆角、展示字体、48px 网格、极光渐变标题、玻璃 blur(18px)、进度线、主题色 meta）、`localStorage` 刷新恢复、风格 / 主题 / Excel·Word·PPT·PDF 子标签滑动指示器对齐、滚动进度线与粘性顶栏、标题、环境自检、无外部链接、13 个示例文件生成并复制到 `downloads/office-autopilot-samples/`、6 个占位符映射、建议文件名含 `{{姓名}}`、批量生成 12 份 DOCX、真实下载 ZIP 并校验包含 12 个按姓名命名的 docx、Excel 合并 19 行、Excel 分组汇总报表、Word 预览替换 14 处、执行替换并下载 ZIP、文档检查识别占位符与问题、PPT 蓝图生成 7 页并下载合法 PPTX、**Excel → 图表 PPT 自动识别 3 个数值列 / 预览 5 行 / 生成 5 页条形图并校验 pptx 内含 `ppt/charts/chart*.xml` 原生图表与缓存数值**、**PDF 按页码范围拆分为 2 个文件 ZIP / 中文水印应用到 3 页且下载后可提取「内部资料」/ 提取 2 张表格导出 xlsx / PDF 检查显示页数与逐页文字长度**、**文件夹监控一键预设生成 2 条规则并扫描处理 2 个文件（图表 PPT + 水印 PDF）/ 再次扫描指纹去重（处理 0）/ 后台轮询启停状态切换**、工作流演练通过、工作流运行产出 19 个文件、移动端三风格切换与各页面（含 PDF 工具、文件夹监控、PPT 图表子标签）无横向溢出
+- **116 项检查全部通过**：**开箱即用绿色横幅「开箱即用 · 无需安装 Python / Office，所有运行环境已内置」/ 技术细节折叠默认收起且可展开 12+ 行内置组件清单 / 小白自检显示内置中文字体（文泉驿正黑）与内置便携版 LibreOffice / 完整版显示「全部功能（含 Word/Excel/PPT 转 PDF）均已内置，打开即用」**、三风格 × 浅 / 深 6 组合 token（纸色、圆角、展示字体、48px 网格、极光渐变标题、玻璃 blur(18px)、进度线、主题色 meta）、`localStorage` 刷新恢复、风格 / 主题 / Excel·Word·PPT·PDF 子标签滑动指示器对齐、滚动进度线与粘性顶栏、标题、环境自检、无外部链接、13 个示例文件生成并复制到本机 downloads 目录、6 个占位符映射、建议文件名含 `{{姓名}}`、批量生成 12 份 DOCX、真实下载 ZIP 并校验包含 12 个按姓名命名的 docx、Excel 合并 19 行、Excel 分组汇总报表、Word 预览替换 14 处、执行替换并下载 ZIP、文档检查识别占位符与问题、PPT 蓝图生成 7 页并下载合法 PPTX、**Excel → 图表 PPT 自动识别 3 个数值列 / 预览 5 行 / 生成 5 页条形图并校验 pptx 内含 `ppt/charts/chart*.xml` 原生图表与缓存数值**、**PDF 按页码范围拆分为 2 个文件 ZIP / 中文水印应用到 3 页且使用内置中文字体嵌入、下载后可提取「内部资料」/ 提取 2 张表格导出 xlsx / PDF 检查显示页数与逐页文字长度**、**文件夹监控一键预设生成 2 条规则并扫描处理 2 个文件（图表 PPT + 水印 PDF）/ 再次扫描指纹去重（处理 0）/ 后台轮询启停状态切换**、工作流演练通过、工作流运行产出 19 个文件、移动端三风格切换与各页面（含 PDF 工具、文件夹监控、PPT 图表子标签）无横向溢出
 - **0 个 console error**、**0 个 page error**、**0 个失败请求**、**0 个 4xx/5xx 响应**、**0 个外部请求**（完全离线）
 
 截图（运行时输出到 `../office-autopilot-screenshots/`，其中 3 张新版功能截图同步保存在仓内 `docs/screenshots/`）：
@@ -466,7 +481,7 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
 
 ## 9. 已知限制（如实说明）
 
-1. **PDF 转换依赖本机 LibreOffice**：当前环境未安装，因此 Web/CLI 中 PDF 路径通过「未安装提示」测试 + 假 `soffice` 脚本验证了调用与解析逻辑；安装 LibreOffice 后即真实可用。
+1. **PDF 转换**：Release 完整安装包已内置便携版 LibreOffice，开箱即用；若使用源码运行或精简版，则需要本机安装 LibreOffice（或在 `OAP_SOFFICE` 指定路径）。本仓库开发环境未安装系统 LibreOffice，因此源码测试用假 `soffice` 脚本验证调用逻辑；Linux 发行包已在容器中用真实内置便携版 LibreOffice 做过 `.docx → .pdf` 端到端冒烟测试。
 2. **PPT 合并**：SmartArt（diagram）、图表（chart）、嵌入 OLE、音视频不会复制（跳过并在 warnings 中提示）；母版/主题/字体沿用第一个演示文稿，后续文稿的特殊配色可能被统一；所有复制页使用空白版式，演讲者备注只复制纯文本，动画/切换不复制。
 3. **Word 合并**：页眉/页脚/页面设置以第一个文档为准；`docxcompose` 不可用时退回基础合并（不复制图片）。复杂域、题注编号在合并后可能需要重新更新。
 4. **Word 模板填充**：`docxtpl` 渲染失败（非 Jinja 语法的占位符）时退回逐段安全替换，此模式不支持 `{% %}` 控制语句，只替换 `{{变量}}`。
@@ -477,7 +492,7 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
 9. **规模上限**：单次批量生成 5000 行、单次最多处理 60 个文件、单次上传 200 MB、Excel 拆分最多 500 组。
 10. **PPT 蓝图**：表格最多 10 列 × 30 行、KPI 卡片最多 8 个、要点最多 12 条、整份蓝图最多 60 页。
 11. **CSV 编码**：自动尝试 `utf-8-sig` / `utf-8` / `gb18030`，其它编码请先转 UTF-8。
-12. **PDF 工具箱**：不支持扫描件 OCR（只提取 PDF 内已有文字）；表格识别依赖线条或对齐结构，复杂合并单元格可能需人工校对；中文水印依赖系统 CJK 字体，找不到时退回内置 CID 字体（不嵌入字形，显示由阅读器负责）；加密 / 解密需要提供正确密码；不支持数字签名验证。
+12. **PDF 工具箱**：不支持扫描件 OCR（只提取 PDF 内已有文字）；表格识别依赖线条或对齐结构，复杂合并单元格可能需人工校对；中文水印优先使用随程序内置的文泉驿正黑字体（`assets/fonts/wqy-zenhei.ttc`，已嵌入字形），仅当内置字体缺失且找不到系统 CJK 字体时才退回内置 CID 字体（不嵌入字形，显示由阅读器负责）；加密 / 解密需要提供正确密码；不支持数字签名验证。
 13. **Excel → 图表 PPT**：饼图仅使用第一个数值列；不聚合时超过 30 行仅展示前 30 个类别，聚合后超过 30 个类别按主指标降序保留前 30 个（均有 warning）；表格页仅展示前 10 行 + 合计行；图表为 PowerPoint 原生对象，个别旧版阅读器可能显示为简化样式。
 14. **文件夹监控**：仅监控规则目录顶层（不递归子目录），跳过以 `.` / `~$` 开头的临时文件与 `.tmp` / `.part` / `.crdownload`；轮询为 sleep 式（最小间隔 2 秒），不是操作系统的文件系统事件；需要本机服务处于运行状态；同一路径 + 相同 SHA-256 + 相同 mtime 的文件不会重复处理。
 
@@ -487,6 +502,8 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
 
 - 本项目基于 [`dream-zjk/officekit`](https://github.com/dream-zjk/officekit)（MIT，© 2026 ZHANG8）扩展，`officekit/` 目录原样收录其核心代码；根目录 `LICENSE` 为 MIT 并保留原版权声明。
 - 依赖库许可：python-docx (MIT)、openpyxl (MIT)、python-pptx (MIT)、Jinja2 (BSD-3-Clause)、docxtpl (LGPL-2.1-only，通过公开 API 调用)、docxcompose (MIT)、lxml (BSD-3-Clause)、Flask (BSD-3-Clause)、Pillow (MIT-CMU)、pypdf (BSD-3-Clause)、reportlab (BSD-3-Clause)、pdfplumber (MIT)、pdfminer.six (MIT)、pypdfium2 / PDFium (Apache-2.0 / BSD-3-Clause)、cryptography (Apache-2.0 / BSD-3-Clause)。
+- 内置字体：WenQuanYi Zen Hei（文泉驿正黑）`assets/fonts/wqy-zenhei.ttc`，GPLv2 with Font embedding exception + M+ FONTS License（许可原文见 `assets/fonts/wqy-zenhei.LICENSE.txt` 与 `assets/fonts/GPL-2.txt`）。
+- 内置便携版 LibreOffice（仅随 Release 安装包分发，不进入 git 仓库）：Mozilla Public License Version 2.0（MPL-2.0），下载自 documentfoundation.org。
 - 完整声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
 ---
@@ -497,5 +514,5 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
 **Q：数据存在哪里？** 默认 `./data/`（`uploads/`、`outputs/`、`recipes/`、`samples/`、`jobs.json`），可随时删除或通过 `--data-dir` 指定。
 **Q：如何卸载？** 删除目录即可；程序不会写入系统其它位置（`pip install` 的依赖除外）。
 **Q：PDF 转换不可用？** 安装 LibreOffice 后重启服务；或在 `OAP_SOFFICE` 环境变量指定 `soffice` 可执行文件路径。PDF 工具箱、Excel → 图表 PPT、文件夹监控等其余功能不受影响。
-**Q：PDF 中文水印字体怎么指定？** 优先自动查找系统 CJK 字体（文泉驿 / Noto CJK / PingFang / 微软雅黑等）；可用环境变量 `OAP_CJK_FONT=/path/to/font.ttf`（或 `.ttc`）指定，`doctor` 会显示当前水印字体与是否嵌入。
+**Q：PDF 中文水印字体怎么指定？** 默认已内置文泉驿正黑字体（`assets/fonts/wqy-zenhei.ttc`），裸系统开箱即用；也可用环境变量 `OAP_CJK_FONT=/path/to/font.ttf`（或 `.ttc`）指定其它字体，`doctor` 会显示当前水印字体来源与是否嵌入。
 **Q：监控规则去哪里了？** 保存在数据目录 `data/watchers.json`（已处理指纹 `watch_state.json`、最近 100 条事件 `watch_history.json`），Web 「08 文件夹监控」与 `cli.py watch list` 均可查看。

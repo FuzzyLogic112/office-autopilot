@@ -47,8 +47,11 @@ datas += _tree(os.path.join(PROJECT_ROOT, "web"), "web")
 datas += _tree(os.path.join(PROJECT_ROOT, "sample_data"), "sample_data")
 datas += _tree(os.path.join(PROJECT_ROOT, "recipes"), "recipes")
 datas += _tree(os.path.join(PROJECT_ROOT, "officekit"), "officekit")
+# 内置开源 CJK 字体（文泉驿正黑，GPLv2 + 字体嵌入例外 / M+ FONTS License）
+# 让裸系统无需安装任何中文字体也能正确渲染 PDF 中文水印
+datas += _tree(os.path.join(PROJECT_ROOT, "assets"), "assets")
 # 许可证与说明文档
-for _doc in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md"):
+for _doc in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "使用说明-打开即用.txt"):
     _p = os.path.join(PROJECT_ROOT, _doc)
     if os.path.isfile(_p):
         datas.append((_p, "."))
