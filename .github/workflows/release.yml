@@ -1,19 +1,23 @@
-# OfficeAutoPilot 跨平台发布流水线（Windows / macOS arm64 / Linux x64）
+# OfficeAutoPilot v2.0.0 跨平台发布流水线（Windows / macOS arm64 / Linux x64）
 #
 # 启用方式：把本文件复制到仓库的 .github/workflows/release.yml 并在 GitHub 网页上提交
 # （详见 packaging/README-RELEASE.md）。
 #
 # 触发：
-#   - 推送 v* 标签（例如 v1.1.2）→ 自动构建三端可执行包并创建 GitHub Release
+#   - 推送 v* 标签（例如 v2.0.0）→ 自动运行测试、构建三端可执行包并创建 GitHub Release
 #   - Actions 页面手动运行（workflow_dispatch）→ 构建并使用指定 tag 发布
 #
-# v1.1.1 起每个平台的安装包都是「真正零安装」：
-#   - PyInstaller 单文件可执行（内置 Python 运行时、依赖库、Web 界面与中文字体 wqy-zenhei.ttc）
-#   - 官方便携版 LibreOffice 解压后放进 vendor/libreoffice（Windows 为 .msi 行政解压，
-#     macOS 为 .dmg 内的 LibreOffice.app，Linux 为官方 deb 包解压），无需用户安装任何东西
-#   - assets/fonts/ 与《使用说明-打开即用.txt》一并打进安装包
-#   - 打包前冒烟测试：doctor --json 断言「内置字体 + 内置 LibreOffice」均命中，
-#     并真实执行 convert-pdf 把示例 .docx 转成 PDF、校验可提取中文文字。
+# v2.0.0 起：
+#   - 运行完整 pytest 测试套件（含 wheel 打包校验与 Bug #1–#7 回归测试）
+#   - PyInstaller 单文件可执行（内置 Python 运行时、依赖库、FastAPI Web 界面、内置配方、
+#     内置中文字体 wqy-zenhei.ttc 与示例数据）
+#   - 三端内置官方便携版 LibreOffice 26.2.7（Windows MSI 行政解压 / macOS .dmg 内 .app /
+#     Linux 官方 deb 包解压）+ 把 wqy-zenhei.ttc 放入 LibreOffice 字体目录
+#   - 打包后冒烟：`doctor --json` 断言内置字体 + 内置 LibreOffice；
+#     `docs convert --to pdf --json` 真实把示例 .docx 转成 PDF 并忽略空白字符校验中文提取。
+#
+# 注意：本模板尚未推送到 .github/workflows/ —— 因为 GitHub App token 缺少 workflows 权限。
+# 请通过 GitHub 网页把本文件内容更新到 .github/workflows/release.yml，再推送 v2.0.0 标签。
 name: Release
 
 on:
@@ -23,9 +27,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "发布标签（例如 v1.1.2）"
+        description: "发布标签（例如 v2.0.0）"
         required: true
-        default: "v1.1.2"
+        default: "v2.0.0"
         type: string
 
 permissions:
@@ -37,10 +41,36 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # 0) 全量单元测试 + 打包校验（pytest）
+  # ---------------------------------------------------------------------------
+  test:
+    name: Pytest suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install wheel setuptools
+          python -m pip install -r requirements.txt
+          python -m pip install -e . --no-deps
+
+      - name: Run pytest
+        run: python -m pytest -q
+
+  # ---------------------------------------------------------------------------
   # 1) Windows x64 → OfficeAutoPilot-Windows-x64.zip
   # ---------------------------------------------------------------------------
   build-windows:
     name: Build Windows x64
+    needs: [test]
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -91,7 +121,7 @@ jobs:
           Copy-Item assets\fonts\wqy-zenhei.ttc vendor\libreoffice\share\fonts\truetype\ -Force
           & vendor\libreoffice\program\soffice.exe --version
 
-      - name: Smoke test (doctor + bundled font + bundled LibreOffice + real convert-pdf)
+      - name: Smoke test (doctor + bundled font + bundled LibreOffice + real convert)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -105,14 +135,12 @@ jobs:
           python scripts/ci_smoke_check.py doctor doctor.json
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-          $pdfDir = Join-Path $env:RUNNER_TEMP "oap_pdf"
-          New-Item -ItemType Directory -Force -Path $pdfDir | Out-Null
           $cj = Join-Path $env:RUNNER_TEMP "convert.json"
-          & .\dist\OfficeAutoPilot.exe convert-pdf -i "sample_data\录用通知书模板.docx" -o $pdfDir --json |
+          & .\dist\OfficeAutoPilot.exe docs convert --to pdf --json "sample_data\录用通知书模板.docx" |
             Out-File -Encoding utf8 $cj
           if ($LASTEXITCODE -ne 0) { Get-Content $cj; exit 1 }
           Get-Content $cj
-          python scripts/ci_smoke_check.py convert $cj (Join-Path $pdfDir "录用通知书模板.pdf") "录用通知书"
+          python scripts/ci_smoke_check.py convert $cj "" "录用通知书"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Package zip
@@ -123,7 +151,7 @@ jobs:
           Copy-Item dist\OfficeAutoPilot.exe stage\OfficeAutoPilot-Windows-x64\
           Copy-Item -Path vendor -Destination stage\OfficeAutoPilot-Windows-x64\vendor -Recurse -Force
           Copy-Item -Path assets -Destination stage\OfficeAutoPilot-Windows-x64\assets -Recurse -Force
-          Copy-Item README.md, LICENSE, THIRD_PARTY_NOTICES.md, "使用说明-打开即用.txt" stage\OfficeAutoPilot-Windows-x64\
+          Copy-Item README.md, LICENSE, THIRD_PARTY_NOTICES.md, QUICKSTART-zh-CN.txt stage\OfficeAutoPilot-Windows-x64\
           Compress-Archive -Path stage\OfficeAutoPilot-Windows-x64 -DestinationPath release\OfficeAutoPilot-Windows-x64.zip -Force
           Get-ChildItem release
 
@@ -139,6 +167,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build-macos:
     name: Build macOS arm64
+    needs: [test]
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -170,7 +199,7 @@ jobs:
           ver="${LO_VERSION}"
           dmg="/tmp/LibreOffice_${ver}.dmg"
           url="https://download.documentfoundation.org/libreoffice/stable/${ver}/mac/aarch64/LibreOffice_${ver}_MacOS_aarch64.dmg"
-          curl -fsSL -o "$dmg" "$url"
+          curl -fsSL --retry 5 --retry-delay 5 -o "$dmg" "$url"
           mnt="/tmp/lo_mnt"
           rm -rf "$mnt"
           mkdir -p "$mnt" vendor
@@ -185,7 +214,7 @@ jobs:
           ls -la vendor/LibreOffice.app/Contents/Resources/fonts/truetype/wqy-zenhei.ttc
           vendor/LibreOffice.app/Contents/MacOS/soffice --version
 
-      - name: Smoke test (doctor + bundled font + bundled LibreOffice + real convert-pdf)
+      - name: Smoke test (doctor + bundled font + bundled LibreOffice + real convert)
         run: |
           set -euo pipefail
           chmod +x dist/OfficeAutoPilot
@@ -194,10 +223,9 @@ jobs:
           ./dist/OfficeAutoPilot doctor --json > doctor.json
           cat doctor.json
           python scripts/ci_smoke_check.py doctor doctor.json
-          rm -rf /tmp/oap_pdf && mkdir -p /tmp/oap_pdf
-          ./dist/OfficeAutoPilot convert-pdf -i "sample_data/录用通知书模板.docx" -o /tmp/oap_pdf --json > convert.json
+          ./dist/OfficeAutoPilot docs convert --to pdf --json "sample_data/录用通知书模板.docx" > convert.json
           cat convert.json
-          python scripts/ci_smoke_check.py convert convert.json "/tmp/oap_pdf/录用通知书模板.pdf" "录用通知书"
+          python scripts/ci_smoke_check.py convert convert.json "" "录用通知书"
 
       - name: Package zip and dmg
         run: |
@@ -207,7 +235,7 @@ jobs:
           chmod +x stage/OfficeAutoPilot-macOS-arm64/OfficeAutoPilot
           cp -R vendor stage/OfficeAutoPilot-macOS-arm64/vendor
           cp -R assets stage/OfficeAutoPilot-macOS-arm64/assets
-          cp README.md LICENSE THIRD_PARTY_NOTICES.md "使用说明-打开即用.txt" stage/OfficeAutoPilot-macOS-arm64/
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md QUICKSTART-zh-CN.txt stage/OfficeAutoPilot-macOS-arm64/
           (cd stage && zip -r -y ../release/OfficeAutoPilot-macOS-arm64.zip OfficeAutoPilot-macOS-arm64)
           hdiutil create -volname "OfficeAutoPilot" \
             -srcfolder stage/OfficeAutoPilot-macOS-arm64 \
@@ -228,6 +256,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build-linux:
     name: Build Linux x64
+    needs: [test]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -261,7 +290,7 @@ jobs:
           set -euo pipefail
           ver="${LO_VERSION}"
           url="https://download.documentfoundation.org/libreoffice/stable/${ver}/deb/x86_64/LibreOffice_${ver}_Linux_x86-64_deb.tar.gz"
-          curl -fsSL -o /tmp/lo.tar.gz "$url"
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/lo.tar.gz "$url"
           tar -xzf /tmp/lo.tar.gz -C /tmp
           rm -rf /tmp/lo-root && mkdir -p /tmp/lo-root
           for f in /tmp/LibreOffice_*/DEBS/*.deb; do dpkg-deb -x "$f" /tmp/lo-root; done
@@ -272,7 +301,7 @@ jobs:
           rm -rf /tmp/lo-root /tmp/LibreOffice_* /tmp/lo.tar.gz
           vendor/libreoffice/program/soffice --version
 
-      - name: Smoke test (doctor + bundled font + bundled LibreOffice + real convert-pdf)
+      - name: Smoke test (doctor + bundled font + bundled LibreOffice + real convert)
         run: |
           set -euo pipefail
           chmod +x dist/OfficeAutoPilot
@@ -280,10 +309,9 @@ jobs:
           ./dist/OfficeAutoPilot doctor --json > doctor.json
           cat doctor.json
           python scripts/ci_smoke_check.py doctor doctor.json
-          rm -rf /tmp/oap_pdf && mkdir -p /tmp/oap_pdf
-          ./dist/OfficeAutoPilot convert-pdf -i "sample_data/录用通知书模板.docx" -o /tmp/oap_pdf --json > convert.json
+          ./dist/OfficeAutoPilot docs convert --to pdf --json "sample_data/录用通知书模板.docx" > convert.json
           cat convert.json
-          python scripts/ci_smoke_check.py convert convert.json "/tmp/oap_pdf/录用通知书模板.pdf" "录用通知书"
+          python scripts/ci_smoke_check.py convert convert.json "" "录用通知书"
 
       - name: Package tarball
         run: |
@@ -294,7 +322,7 @@ jobs:
           ln -sf OfficeAutoPilot stage/OfficeAutoPilot-Linux-x64/office-autopilot
           cp -R vendor stage/OfficeAutoPilot-Linux-x64/vendor
           cp -R assets stage/OfficeAutoPilot-Linux-x64/assets
-          cp README.md LICENSE THIRD_PARTY_NOTICES.md "使用说明-打开即用.txt" stage/OfficeAutoPilot-Linux-x64/
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md QUICKSTART-zh-CN.txt stage/OfficeAutoPilot-Linux-x64/
           tar -C stage -czf release/OfficeAutoPilot-Linux-x64.tar.gz OfficeAutoPilot-Linux-x64
           ls -la release
 
