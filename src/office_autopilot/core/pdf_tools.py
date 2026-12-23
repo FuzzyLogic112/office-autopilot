@@ -491,17 +491,19 @@ def pdf_watermark(path: "str | Path", out_path: "str | Path", text: str,
 
     writer = PdfWriter()
     cache: Dict[Tuple[float, float], PdfReader] = {}
-    for page in reader.pages:
+    for page_no, page in enumerate(reader.pages, start=1):
         w, h = _page_size(page)
         key = (round(w, 2), round(h, 2))
         if key not in cache:
             data = _overlay_bytes(w, h, text, font_name, font_size, opacity, angle, rgb)
             cache[key] = PdfReader(io.BytesIO(data))
         try:
-            page.merge_page(cache[key].pages[0])
+            # pypdf 7+ 禁止对尚未挂到 PdfWriter 上的页面执行 merge_page，
+            # 因此先 add_page 拿到 writer 所属页面，再叠加水印（pypdf 5/6/7 行为一致）。
+            added_page = writer.add_page(page)
+            added_page.merge_page(cache[key].pages[0])
         except Exception as exc:  # noqa: BLE001
-            raise ValidationError(f"叠加水印失败（第 {len(writer.pages) + 1} 页）：{exc}", code="watermark_failed")
-        writer.add_page(page)
+            raise ValidationError(f"叠加水印失败（第 {page_no} 页）：{exc}", code="watermark_failed")
 
     out = _write_atomic(writer, out_path)
     warnings: List[str] = []
