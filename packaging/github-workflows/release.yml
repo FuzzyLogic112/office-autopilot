@@ -1,0 +1,243 @@
+# OfficeAutoPilot 跨平台发布流水线（Windows / macOS arm64 / Linux x64）
+#
+# 启用方式：把本文件复制到仓库的 .github/workflows/release.yml 并在 GitHub 网页上提交
+# （详见 packaging/README-RELEASE.md）。
+#
+# 触发：
+#   - 推送 v* 标签（例如 v1.0.0）→ 自动构建三端可执行包并创建 GitHub Release
+#   - Actions 页面手动运行（workflow_dispatch）→ 构建并使用指定 tag 发布
+#
+# 每个平台的产物在打包前都会先对编译出的可执行文件做冒烟测试：
+#   OfficeAutoPilot doctor --json  → 退出码必须为 0，且 ok/all_required_ok/zero_ai 均为 true
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "发布标签（例如 v1.0.0）"
+        required: true
+        default: "v1.0.0"
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1) Windows x64 → OfficeAutoPilot-Windows-x64.zip
+  # ---------------------------------------------------------------------------
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x64
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Build executable (PyInstaller)
+        shell: pwsh
+        run: |
+          python -m PyInstaller packaging/office-autopilot.spec --noconfirm --clean
+
+      - name: Smoke test (doctor --json)
+        shell: pwsh
+        run: |
+          $env:PYTHONIOENCODING = "utf-8"
+          $out = & .\dist\OfficeAutoPilot.exe doctor --json
+          $code = $LASTEXITCODE
+          $out | Out-File -Encoding utf8 doctor.json
+          Write-Host "doctor exit code: $code"
+          if ($code -ne 0) { Get-Content doctor.json; exit 1 }
+          python -c "import json; d=json.load(open('doctor.json', encoding='utf-8-sig')); assert d.get('ok') is True, d; assert d['data']['all_required_ok'] is True, d; assert d['data']['zero_ai'] is True, d; print('Windows smoke test OK')"
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path stage\OfficeAutoPilot-Windows-x64, release | Out-Null
+          Copy-Item dist\OfficeAutoPilot.exe stage\OfficeAutoPilot-Windows-x64\
+          Copy-Item README.md, LICENSE, THIRD_PARTY_NOTICES.md stage\OfficeAutoPilot-Windows-x64\
+          Compress-Archive -Path stage\OfficeAutoPilot-Windows-x64 -DestinationPath release\OfficeAutoPilot-Windows-x64.zip -Force
+          Get-ChildItem release
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release/OfficeAutoPilot-Windows-x64.zip
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 2) macOS arm64 → OfficeAutoPilot-macOS-arm64.zip + .dmg（hdiutil）
+  # ---------------------------------------------------------------------------
+  build-macos:
+    name: Build macOS arm64
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Check runner architecture
+        run: |
+          uname -m
+          python -c "import platform; print(platform.machine())"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Build executable (PyInstaller)
+        run: |
+          python -m PyInstaller packaging/office-autopilot.spec --noconfirm --clean
+
+      - name: Smoke test (doctor --json)
+        run: |
+          chmod +x dist/OfficeAutoPilot
+          ./dist/OfficeAutoPilot doctor --json > doctor.json
+          cat doctor.json
+          python -c "import json; d=json.load(open('doctor.json', encoding='utf-8')); assert d.get('ok') is True, d; assert d['data']['all_required_ok'] is True, d; assert d['data']['zero_ai'] is True, d; print('macOS smoke test OK')"
+
+      - name: Package zip and dmg
+        run: |
+          set -euo pipefail
+          mkdir -p stage/OfficeAutoPilot-macOS-arm64 release
+          cp dist/OfficeAutoPilot stage/OfficeAutoPilot-macOS-arm64/
+          chmod +x stage/OfficeAutoPilot-macOS-arm64/OfficeAutoPilot
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md stage/OfficeAutoPilot-macOS-arm64/
+          (cd stage && zip -r -y ../release/OfficeAutoPilot-macOS-arm64.zip OfficeAutoPilot-macOS-arm64)
+          hdiutil create -volname "OfficeAutoPilot" \
+            -srcfolder stage/OfficeAutoPilot-macOS-arm64 \
+            -ov -format UDZO release/OfficeAutoPilot-macOS-arm64.dmg
+          ls -la release
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: |
+            release/OfficeAutoPilot-macOS-arm64.zip
+            release/OfficeAutoPilot-macOS-arm64.dmg
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 3) Linux x64 → OfficeAutoPilot-Linux-x64.tar.gz
+  # ---------------------------------------------------------------------------
+  build-linux:
+    name: Build Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x64
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Build executable (PyInstaller)
+        run: |
+          python -m PyInstaller packaging/office-autopilot.spec --noconfirm --clean
+
+      - name: Smoke test (doctor --json)
+        run: |
+          chmod +x dist/OfficeAutoPilot
+          ./dist/OfficeAutoPilot doctor --json > doctor.json
+          cat doctor.json
+          python -c "import json; d=json.load(open('doctor.json', encoding='utf-8')); assert d.get('ok') is True, d; assert d['data']['all_required_ok'] is True, d; assert d['data']['zero_ai'] is True, d; print('Linux smoke test OK')"
+
+      - name: Package tarball
+        run: |
+          set -euo pipefail
+          mkdir -p stage/OfficeAutoPilot-Linux-x64 release
+          cp dist/OfficeAutoPilot stage/OfficeAutoPilot-Linux-x64/
+          chmod +x stage/OfficeAutoPilot-Linux-x64/OfficeAutoPilot
+          ln -sf OfficeAutoPilot stage/OfficeAutoPilot-Linux-x64/office-autopilot
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md stage/OfficeAutoPilot-Linux-x64/
+          tar -C stage -czf release/OfficeAutoPilot-Linux-x64.tar.gz OfficeAutoPilot-Linux-x64
+          ls -la release
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: release/OfficeAutoPilot-Linux-x64.tar.gz
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 4) 汇总全部产物、生成 SHA256SUMS.txt 并发布 GitHub Release
+  # ---------------------------------------------------------------------------
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd release
+          files=$(find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort)
+          echo "$files"
+          sha256sum $files > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload checksums artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: release/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: "OfficeAutoPilot ${{ github.event.inputs.tag || github.ref_name }}"
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release/OfficeAutoPilot-Windows-x64.zip
+            release/OfficeAutoPilot-macOS-arm64.zip
+            release/OfficeAutoPilot-macOS-arm64.dmg
+            release/OfficeAutoPilot-Linux-x64.tar.gz
+            release/SHA256SUMS.txt

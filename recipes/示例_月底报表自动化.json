@@ -1,0 +1,51 @@
+{
+  "name": "月底报表自动化流水线（示例）",
+  "description": "合并两份月报 → 清洗去重 → 按部门汇总 → 批量生成录用通知书 → 合并文档 → 生成季度汇报 PPT",
+  "steps": [
+    {
+      "op": "excel.merge",
+      "inputs": ["多部门月报_A.xlsx", "多部门月报_B.xlsx", "客户回款_C.csv"],
+      "output": "工作流输出/01_合并月报.xlsx",
+      "mode": "vertical"
+    },
+    {
+      "op": "excel.clean",
+      "input": "工作流输出/01_合并月报.xlsx",
+      "output": "工作流输出/02_清洗后月报.xlsx",
+      "options": {
+        "trim": true,
+        "remove_empty": true,
+        "dedupe_keys": ["记录编号"],
+        "normalize_dates": true,
+        "normalize_numbers": true
+      }
+    },
+    {
+      "op": "excel.summary",
+      "inputs": ["工作流输出/02_清洗后月报.xlsx"],
+      "output": "工作流输出/03_部门收支汇总.xlsx",
+      "group_by": "部门",
+      "metrics": ["收入:sum", "支出:sum", "工时:avg", "项目:count"]
+    },
+    {
+      "op": "batch.fill",
+      "template": "录用通知书模板.docx",
+      "data": "员工名单.xlsx",
+      "output_dir": "工作流输出/04_录用通知书",
+      "filename_pattern": "录用通知书_{{姓名}}.docx"
+    },
+    {
+      "op": "word.replace",
+      "inputs": ["员工手册_2025版.docx", "培训通知_2025版.docx"],
+      "find": "2025",
+      "replace": "2026",
+      "output_dir": "工作流输出/05_年份更新"
+    },
+    {
+      "op": "ppt.blueprint",
+      "blueprint": "演示蓝图.json",
+      "output": "工作流输出/06_季度汇报.pptx",
+      "theme": "slate"
+    }
+  ]
+}

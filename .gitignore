@@ -1,0 +1,30 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.pyc
+*.pyo
+*.egg-info/
+.eggs/
+.pytest_cache/
+
+# 本地运行数据与临时输出
+data/
+downloads/
+*.log
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 构建产物
+build/
+dist/
+dist-release/
+*.spec.bak
+
+# 系统 / 编辑器文件
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

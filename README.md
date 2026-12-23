@@ -1,0 +1,374 @@
+# OfficeAutoPilot（办公自动驾驶）
+
+**100% 本地运行、零 AI、离线可用的 Office 自动化套件** —— 支持 Word `.docx`、Excel `.xlsx`、PowerPoint `.pptx`。
+
+> 用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档；同时覆盖日常的合并、拆分、清洗、替换、提取、汇总与 JSON 蓝图排版。
+> 所有规则都是**确定性**的：不调用任何 AI / LLM 接口，不上传任何文件，不加载任何外部 CDN，断网也能用。
+
+- 本地 Web 工作台（6 个页签，拖拽上传，一键示例）
+- 统一命令行 CLI（全部子命令支持 `--json` 与规范退出码 `0/1/2`）
+- 纯 Python 引擎（`engine/`），可直接作为库调用
+- 基于开源项目 [`dream-zjk/officekit`](https://github.com/dream-zjk/officekit)（MIT）二次开发，许可证与依赖声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+
+---
+
+## 1. 快速开始
+
+### 环境要求
+- Python **3.9+**（在 3.12 上完成全部测试）
+- 依赖见 `requirements.txt`：`python-docx`、`openpyxl`、`python-pptx`、`Jinja2`、`docxtpl`、`docxcompose`、`lxml`、`Flask`、`Pillow`
+- 可选：**LibreOffice**（仅 PDF 转换需要；不装不影响其它功能）
+
+### 一键启动
+
+**macOS / Linux**
+
+```bash
+cd office-autopilot
+./start.sh            # 首次运行自动 pip install -r requirements.txt，然后打开 http://127.0.0.1:8765/
+```
+
+**Windows**
+
+```bat
+cd office-autopilot
+start.bat
+```
+
+**手动启动**
+
+```bash
+pip install -r requirements.txt
+python server.py                      # 默认 http://127.0.0.1:8765/ （仅监听本机回环地址）
+python server.py --port 9000 --no-browser
+# 或
+python cli.py serve --port 8765
+```
+
+启动后在浏览器打开 **http://127.0.0.1:8765/**，点击首页的大按钮 **「生成并体验示例文件」**：
+会生成 11 个中文业务示例文件（`员工名单.xlsx`、`录用通知书模板.docx`、`季度汇报模板.pptx`、`多部门月报_A/B.xlsx`、`演示蓝图.json`、`示例工作流.json` 等），
+同时复制到工作区的 `downloads/office-autopilot-samples/` 目录，并自动载入工作台供 6 个页签直接体验。
+
+---
+
+## 2. 目录结构
+
+```
+office-autopilot/
+├── start.sh / start.bat         一键启动脚本（macOS/Linux、Windows）
+├── server.py                    本地 Web 工作台后端（Flask，仅本机）
+├── cli.py                       统一命令行入口
+├── make_samples.py              示例文件生成器（= cli.py make-samples）
+├── requirements.txt
+├── README.md / LICENSE / THIRD_PARTY_NOTICES.md
+├── officekit/                   原样收录的 officekit 核心（MIT，保留其 LICENSE）
+├── engine/                      纯确定性引擎（零 AI）
+│   ├── util.py                  原子暂存 AtomicDir / AtomicBatch、ZIP、文件名清洗… 
+│   ├── textops.py               保留 run 格式的段落替换、Word/PPT 段落遍历、占位符扫描
+│   ├── inspect.py               统一检查与校验（大纲/统计/占位符/空单元格/问题）
+│   ├── batch_fill.py            Excel/CSV 驱动的模板批量生成
+│   ├── excel_tools.py           合并 / 拆分 / 清洗 / 分组汇总
+│   ├── word_tools.py            合并 / 批量替换 / 提取表格 / 提取图片
+│   ├── ppt_tools.py             合并 / 批量替换 / 提取大纲
+│   ├── blueprint.py             JSON 蓝图 → PPTX（slate / warm / mono）
+│   ├── workflow.py              JSON 批处理配方引擎（失败回滚）
+│   ├── convert.py               LibreOffice PDF 转换（可选）
+│   ├── doctor.py                环境自检
+│   ├── samples.py               中文业务示例生成器
+│   └── jobs.py                  本地任务日志
+├── web/                         单页前端（原生 HTML/CSS/JS，无框架、无 CDN）
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
+├── sample_data/                 已生成的示例文件（可直接使用）
+├── recipes/                     示例工作流配方
+├── scripts/verify_playwright.py Playwright 无头浏览器端到端验证脚本
+├── tests/                       pytest 测试套件（103 个测试）
+└── data/                        运行时数据（上传 uploads/、输出 outputs/、日志 jobs.json、用户配方 recipes/）——可随时删除
+```
+
+---
+
+## 3. 本地 Web 工作台
+
+界面采用 **三合一实时换肤设计系统（3 风格 × 浅 / 深 = 6 组合）**，通过顶栏分段切换器实时换肤并持久化到 `localStorage`（`oap_style` / `oap_theme`，首帧内联脚本恢复，刷新不闪屏）：
+
+- 🏛️ **Editorial 社论编辑风（默认）**：暖羊皮纸 `#FAF6EE` / `#FFFDF9` + 深林绿 `#1B4332` + 古铜金 `#C5A46D`，衬线大标题与 4px 微倒角；深色为夜间书房 `#12100E` / `#1B1815` + `#52B788`。
+- 📓 **Hardware 工程手册风 × Apple.com**：工业纸 `#F5F5F7` + 48px CSS 坐标网格 + 16px 发丝卡 + Signal Orange `#FF4D00` 胶囊按钮（顶部镜面高光 + 按压缩放）；深色 `#000000` / `#1D1D1F` + `#FF5A1F` / `#30D158`。
+- 🌌 **Aurora 极光暗黑风**：深空 `#07070D` + 纯 CSS 三重径向紫青极光网格 + 玻璃拟态卡片（`backdrop-blur(18px)`）+ 紫罗兰渐变标题与按钮光晕；浅色 `#F6F7FE` 玻璃变体。
+
+顶栏包含当前分区面包屑、风格 / 主题滑动分段器（指示块按激活按钮实测位移弹簧滑动）、2px 滚动进度线（古铜金 / 信号橙 / 紫青渐变）；Excel / Word / PPT 子标签同样使用滑动指示器；所有按钮具备悬停上浮、`active:scale(0.97)` 按压反馈与 `cubic-bezier(0.22, 1, 0.36, 1)` 缓动，并尊重 `prefers-reduced-motion`。
+适配桌面与手机（390×844 无横向溢出），**没有任何外部字体 / CDN / 脚本**。
+
+| 页签 | 功能 |
+|---|---|
+| **01 总览 / 快速上手** | 环境自检（依赖库、LibreOffice 状态）、零 AI 离线声明、**一键「生成并体验示例文件」**、六个工作区入口、最近任务日志 |
+| **02 模板批量生成** | 拖拽上传模板（.docx/.pptx/.xlsx）+ 数据源（.xlsx/.csv）→ 自动识别 `{{占位符}}` → 列映射表（可手动改）→ 数据预览 → 文件名规则（如 `录用通知书_{{姓名}}.docx`）→ 一键生成 N 份并下载 ZIP；内置 Word / PPT 示例预设 |
+| **03 Excel 工具** | 合并（纵向追加按表头对齐 / 一文件一工作表）、按列拆分（自动打包 ZIP）、数据清洗（去空格 / 删空行 / 按列去重 / 日期与数字规范化）、多文件分组汇总（sum/avg/count/min/max，带样式报表） |
+| **04 Word 工具** | 合并（分页符可选）、批量查找替换（预览差异 / 正则 / 忽略大小写 / 保留 run 格式）、提取全部表格到多工作表 `.xlsx`、提取内嵌图片为 ZIP、文档检查（大纲 / 统计 / 占位符 / 问题） |
+| **05 PPT 工具** | 合并多个演示文稿、批量替换、提取大纲（xlsx / md / 两者打包）、**JSON 蓝图 → PPTX**（cover / section / kpi / bullets / table / closing 六种版式，slate / warm / mono 三套主题） |
+| **06 批处理工作流** | 编辑 / 校验 / 运行 / 另存复用 JSON 配方，内置「月底报表自动化流水线」示例；可选 LibreOffice PDF 转换；完整任务日志 |
+
+**上传与任务机制**：所有上传先落到本机 `data/uploads/<job_id>/`，产物写到 `data/outputs/<job_id>/<动作>/`，
+通过 `/api/download/...` 直接下载。示例文件生成后会同步复制到 `downloads/office-autopilot-samples/`（`/workspace/downloads/office-autopilot-samples/`）。
+
+### 主要 Web API（全部返回 `{"ok": true, "data": ...}` / `{"ok": false, "error": {"code", "message"}}`）
+
+`GET /api/health` · `GET /api/doctor` · `GET /api/jobs` · `GET /api/samples` · `POST /api/samples/generate` · `POST /api/upload` ·
+`POST /api/table/preview` · `POST /api/inspect` · `POST /api/batch-fill/preview` · `POST /api/batch-fill/run` ·
+`POST /api/excel/merge|split|clean|summary` · `POST /api/word/merge|replace|extract-tables|extract-images` ·
+`POST /api/ppt/merge|replace|extract|blueprint` · `GET /api/ppt/blueprint/sample` · `GET|POST /api/workflows` · `DELETE /api/workflows/<id>` ·
+`POST /api/workflow/run` · `POST /api/convert/pdf` · `GET /api/download/<job_id>/<relpath>`
+
+---
+
+## 4. 命令行 CLI
+
+所有子命令都支持 `--json` 结构化输出（`{"ok": true, "data": ...}` / `{"ok": false, "error": {...}}`）。
+退出码：**`0` 成功，`1` 业务/校验错误，`2` 参数错误**（带 `--json` 时参数错误也会输出 JSON）。
+
+```bash
+# 环境自检 / 生成示例
+python cli.py doctor
+python cli.py make-samples --out sample_data
+
+# 统一检查（大纲、统计、占位符、问题）；--strict 把警告也视为校验问题（退出码 1）
+python cli.py inspect sample_data/录用通知书模板.docx --json
+python cli.py inspect sample_data/多部门月报_A.xlsx
+
+# Excel/CSV 驱动批量生成（docx / pptx / xlsx 模板通用）
+python cli.py batch-fill -t sample_data/录用通知书模板.docx -d sample_data/员工名单.xlsx \
+  -o out/录用通知书 --filename-pattern "录用通知书_{{姓名}}.docx"
+python cli.py batch-fill -t sample_data/季度汇报模板.pptx -d sample_data/季度数据.xlsx \
+  -o out/pptx --filename-pattern "{{公司}}_{{季度}}.pptx"
+# 手工覆盖映射 / 仅生成前 3 份 / 未映射占位符严格报错
+python cli.py batch-fill -t tpl.docx -d data.xlsx -o out --mapping '{"姓名":"负责人"}' --limit 3 --strict
+
+# Excel 工具
+python cli.py excel merge -i sample_data/多部门月报_A.xlsx sample_data/多部门月报_B.xlsx sample_data/客户回款_C.csv -o out/合并月报.xlsx
+python cli.py excel merge -i a.xlsx b.xlsx -o out/分表.xlsx --mode sheets
+python cli.py excel split -i out/合并月报.xlsx --by 部门 -o out/拆分
+python cli.py excel clean -i out/合并月报.xlsx -o out/清洗.xlsx \
+  --dedupe-by 记录编号 --normalize-dates --normalize-numbers --keep-cols 记录编号,部门,收入 --rename '{"部门":"业务部门"}'
+python cli.py excel summary -i out/清洗.xlsx -o out/部门汇总.xlsx --group-by 部门 --metrics "收入:sum,支出:sum,工时:avg,项目:count"
+
+# Word 工具
+python cli.py word merge -i sample_data/员工手册_2025版.docx sample_data/培训通知_2025版.docx -o out/合并.docx
+python cli.py word replace -i docs/*.docx --find 2025 --replace 2026 --output-dir out/replaced   # 支持 --regex / --ignore-case / --dry-run / --in-place
+python cli.py word extract-tables -i sample_data/录用通知书模板.docx -o out/tables.xlsx
+python cli.py word extract-images -i sample_data/录用通知书模板.docx -o out/images.zip
+
+# PPT 工具
+python cli.py ppt merge -i a.pptx b.pptx -o out/merged.pptx
+python cli.py ppt replace -i deck.pptx --find 旧文案 --replace 新文案 --output-dir out --dry-run
+python cli.py ppt extract -i sample_data/季度汇报模板.pptx -o out/outline.xlsx --md out/outline.md
+python cli.py ppt blueprint sample_data/演示蓝图.json -o out/季度汇报.pptx --theme slate   # slate | warm | mono
+
+# 批处理工作流
+python cli.py workflow validate sample_data/示例工作流.json
+python cli.py workflow run sample_data/示例工作流.json --base-dir sample_data --dry-run
+python cli.py workflow run sample_data/示例工作流.json --base-dir sample_data --json
+
+# 可选 PDF 转换（需要本机 LibreOffice）
+python cli.py convert-pdf -i out/合并.docx out/合并月报.xlsx -o out/pdf
+
+# 启动本地 Web 工作台
+python cli.py serve --port 8765
+```
+
+---
+
+## 5. 核心引擎细节
+
+### 5.1 模板批量生成（`engine/batch_fill.py`）
+- 自动扫描 `{{变量}}`（容忍空格 `{{ 姓名 }}`）：
+  - **Word**：正文、嵌套表格、文本框、页眉、页脚；
+  - **PPT**：文本框、组合形状、表格、演讲者备注；
+  - **Excel**：全部工作表的单元格（含公式字符串里的占位符）。
+- 数据源：`.xlsx`（可选工作表）与 `.csv`（自动尝试 `utf-8-sig / utf-8 / gb18030`，自动识别分隔符）。
+- 自动列名匹配：精确 → 忽略大小写 / 空格 / 下划线 / 连字符；支持 `mapping` 手工覆盖与取消映射。
+- **Word**：优先 `docxtpl`（Jinja2，`autoescape=True`，支持 `{%tr for %}` 等模板语法）；遇到非 Jinja 语法的 `{{...}}`（如 `{{2026年}}`、`{{客户 名}}`）自动退回**保留 run 格式的安全替换**（占位符被拆分到多个 run 也能替换并保留加粗等格式）。
+- **PPT / Excel**：逐段落 / 逐单元格替换，保留 run 格式、公式与样式；Excel 整格单个占位符若对应数字会写入数值而非文本。
+- 文件名规则：`{{列名}}` + `{{序号}}`（1 起），非法字符自动替换，重名自动追加 `_2`、`_3`…
+- 全部产物先写暂存目录，任一行失败整体回滚，最后统一提交并打包 `ZIP`。
+
+### 5.2 Excel 工具（`engine/excel_tools.py`）
+- **合并**：`vertical` 按表头名称对齐（后出现的新列追加在右侧）；`sheets` 一文件一工作表。
+- **拆分**：按列名 / 列字母（`C`）/ 序号分组（分组键自动去首尾空格），每组一个带样式 `.xlsx` 并打包 ZIP；最多 500 组。
+- **清洗**：去首尾空格、删空行、按单列/多列去重（保留首条）、日期规范化（`2026/1/5`、`2026.1.18`、`2026年1月15日`、`20260115` → 日期值）、数字规范化（`1,234.50`、`¥1,200`、`12.5%`→0.125 百分比格式、`(1,200)`→-1200；保留 `00123` 这类前导零编号）、列筛选（按原列名）与列改名、其余工作表原样保留。
+- **分组汇总**：多文件纵向合并 → 分组 → `sum / avg / count / min / max` → 带样式报表（深绿表头、隔行浅色、合计行加粗 + 粗上边框、自动列宽、冻结窗格）+「指标说明」工作表；不指定指标时自动对所有数值列求和。
+
+### 5.3 Word 工具（`engine/word_tools.py`）
+- **合并**：`docxcompose`（保留样式、图片、表格、编号）；`docxcompose` 不可用时退回基础合并（会提示图片无法复制）；页眉/页脚/页面设置以第一个文档为准。
+- **批量替换**：正文、表格、文本框、页眉、页脚；保留 run 格式；`--dry-run` 输出每文件替换处数与前后差异片段；`--in-place` 使用原子批处理（失败回滚）。
+- **提取表格**：含嵌套表格（工作表名 `文件_表1-2`），写入多工作表 `.xlsx`。
+- **提取图片**：只取 `/word/media/` 中真正嵌入的图片（排除缩略图），附 `manifest.json`。
+
+### 5.4 PPT 工具（`engine/ppt_tools.py`）
+- **合并**：逐页复制形状树并重映射关系 ID，支持文本、形状、表格、图片（含组合内部）、背景、超链接、演讲者备注文本；**SmartArt / 图表 / OLE / 音视频会被跳过并在 `warnings` 中列出**；母版与主题沿用第一个演示文稿。
+- **批量替换**：文本框、组合内文本、表格单元格、演讲者备注，保留 run 格式，同样支持预览 / 正则 / 忽略大小写 / 原地原子替换。
+- **提取大纲**：每页标题、正文、表格二维内容、备注 → `.xlsx`（幻灯片清单 + 表格明细）与/或 `.md`。没有标题占位符时按「字号大且靠上」启发式选主标题。
+
+### 5.5 JSON 蓝图 → PPTX（`engine/blueprint.py`）
+确定性排版引擎（16:9），主题：`slate`（石板绿，默认）、`warm`（暖陶色）、`mono`（黑白灰）。
+
+```json
+{
+  "title": "2026 年度业务复盘",
+  "subtitle": "增长、效率与下一步布局",
+  "theme": "slate",
+  "footer": "战略与运营部 · 内部资料",
+  "slides": [
+    {"type": "cover", "title": "2026 年度业务复盘", "subtitle": "副标题", "meta": "2026 年 12 月"},
+    {"type": "kpi", "title": "Q4 核心指标", "items": [
+      {"label": "季度营收", "value": "¥1,280 万", "delta": "+18.2%", "note": "同比"}
+    ]},
+    {"type": "bullets", "title": "本季度三件大事", "bullets": [
+      "一级要点", {"text": "二级要点", "level": 1}
+    ]},
+    {"type": "table", "title": "区域业绩", "columns": ["区域", "Q4 实际"], "rows": [["华东", "588"]], "note": "单位：万元"},
+    {"type": "section", "title": "下一步计划", "subtitle": "2027 Q1 重点"},
+    {"type": "closing", "title": "谢谢", "subtitle": "让每一份文档自动就位"}
+  ]
+}
+```
+- 每页可选 `notes` 写入演讲者备注；`kpi` 卡片 1–8 个（>4 自动换行），`bullets` 自动按条数/长度缩放字号，`table` 自动按内容宽度分配列宽并适配字号。
+- 校验：缺 `title`/`slides`、未知 `type`、kpi 缺 `value`、表格行列不一致（自动补齐并 warning）等都会给出明确中文错误。
+
+### 5.6 批处理工作流（`engine/workflow.py`）
+配方是 JSON：`{"name", "description", "steps": [{"op": "...", ...}]}`。相对路径以 `base_dir` 为基准，`inputs` 支持通配符（`*.docx`、`out/rep/*.docx`），后续步骤可直接引用前面步骤在暂存区的输出。
+
+支持的操作（别名也可用，如 `excel_merge`）：
+
+| op | 关键字段 |
+|---|---|
+| `inspect` | `inputs` |
+| `batch.fill` | `template`, `data`, `output_dir`/`output`, `mapping?`, `filename_pattern?`, `sheet?`, `limit?`, `strict?` |
+| `excel.merge` | `inputs`, `output`, `mode?` |
+| `excel.split` | `input`, `column`/`by`, `output_dir`, `sheet?` |
+| `excel.clean` | `input`, `output`, `options{trim, remove_empty, dedupe_keys, normalize_dates, normalize_numbers, keep_columns, rename, sheet}` |
+| `excel.summary` | `inputs`, `output`, `group_by`, `metrics?` |
+| `word.merge` | `inputs`, `output`, `page_break?` |
+| `word.replace` | `inputs`, `find`, `replace`, `output_dir`（或 `in_place: true`）, `regex?`, `ignore_case?` |
+| `word.extract-tables` | `inputs`, `output` |
+| `word.extract-images` | `input`, `output` |
+| `ppt.merge` | `inputs`, `output` |
+| `ppt.replace` | `inputs`, `find`, `replace`, `output_dir`（或 `in_place: true`）, `regex?`, `ignore_case?` |
+| `ppt.extract` | `inputs`, `output?`（xlsx）, `md_output?`（md） |
+| `ppt.blueprint` | `blueprint`（路径或对象）, `output`, `theme?` |
+| `convert.pdf` | `inputs`, `output_dir`, `timeout?` |
+
+**原子性**：全部步骤在系统临时目录执行并记录「逻辑路径 → 暂存路径」；全部成功后才移动产物到目标位置；任一步失败会丢弃整个暂存区，已有文件完全不受影响，错误信息会指出第几步、哪个 op、原因。
+
+示例配方：`sample_data/示例工作流.json` / `recipes/示例_月底报表自动化.json`（合并 3 份月报 → 清洗去重 → 部门汇总 → 生成 12 份录用通知书 → 年份批量替换 → 生成 7 页季度汇报 PPT）。
+
+### 5.7 PDF 转换（`engine/convert.py`）
+调用本机 `soffice --headless --convert-to pdf`（支持环境变量 `OAP_SOFFICE` 指定路径）。
+未安装时：`doctor` 显示「未检测到 LibreOffice」，Web 与 CLI 返回明确的 `libreoffice_not_found` 提示，**不会崩溃，不影响其它功能**。
+
+---
+
+## 6. 示例数据（`sample_data/`，由 `make_samples.py` 生成）
+
+| 文件 | 说明 |
+|---|---|
+| `员工名单.xlsx` | 12 名员工（工号/姓名/部门/职位/月薪/入职日期/邮箱/手机） |
+| `录用通知书模板.docx` | Word 模板：正文 + 表格 + 页眉页脚 + Logo，`{{姓名}}` `{{工号}}` `{{职位}}` `{{部门}}` `{{月薪}}` `{{入职日期}}` |
+| `季度汇报模板.pptx` | 4 页 PPT 模板：`{{公司}}` `{{季度}}` `{{汇报人}}` `{{营收}}` `{{客户数}}` `{{人数}}` `{{区域1}}`… |
+| `季度数据.xlsx` | 2 家公司的季度数据（PPT 批量生成的数据源） |
+| `多部门月报_A.xlsx` / `_B.xlsx` | 含多余空格、文本日期（`2026/1/5`、`2026年1月15日`、`2026.1.18`）、千分位/货币数字、重复记录、空行 |
+| `客户回款_C.csv` | UTF-8 BOM 的 CSV 回款记录 |
+| `员工手册_2025版.docx` / `培训通知_2025版.docx` | 含多处「2025」的文档（替换 / 合并演示） |
+| `演示蓝图.json` | 7 页经营汇报蓝图（cover / kpi / bullets / table / section / bullets / closing） |
+| `示例工作流.json` | 6 步自动化流水线配方 |
+
+---
+
+## 7. 测试与验证
+
+### 7.1 pytest（103 个测试全部通过）
+
+```bash
+python -m pytest -q          # 103 passed
+```
+
+覆盖：`engine/util.py`（格式化、清洗、ZIP、AtomicDir / AtomicBatch 回滚，含替换中途失败恢复）、`inspect`（docx/pptx/xlsx/csv、损坏文件、占位符扫描）、
+`batch_fill`（docx/pptx/xlsx 填充、docxtpl 与降级替换、跨 run 格式、特殊字符转义、公式保留、手工映射、strict、文件名规则、失败回滚）、
+`excel_tools`（合并/拆分/清洗/汇总全部选项与错误分支、样式检查）、`word_tools`（合并/替换/预览/原地回滚/正则/页眉表格/跨 run、提取表格含嵌套、提取图片）、
+`ppt_tools`（合并含图片与备注、替换/正则/原地、提取 xlsx+md）、`blueprint`（三主题、全部版式、校验错误矩阵、行列不一致告警）、
+`workflow`（校验、别名、样例 6 步端到端、dry-run 不落盘、失败整体回滚、通配符与步骤间暂存衔接、全部 op）、
+`convert`（假 soffice 脚本验证成功/失败路径与未安装提示）、`doctor`、`samples`、`jobs`、全部 CLI 子命令的 `--json` 与退出码 0/1/2、全部 Web API 端点（含上传校验、路径穿越防护、下载内容校验、工作流 CRUD、安全测试）。
+
+### 7.2 Playwright 无头 Chromium 端到端验证（22/22 通过）
+
+验证环境：Chromium (Playwright 1.66.1) 无头模式；服务端 `python server.py --port 8791 --no-browser`。
+
+```bash
+python server.py --port 8791 --no-browser &
+# 若系统缺少浏览器依赖库，可指定：
+#   export LD_LIBRARY_PATH=/path/to/sysroot/usr/lib/x86_64-linux-gnu
+#   export PLAYWRIGHT_BROWSERS_PATH=/path/to/browsers
+python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
+  --out-dir ../office-autopilot-screenshots
+```
+
+验证结果（`office-autopilot-screenshots/verify-report.json`）：
+
+- **84 项检查全部通过**：三风格 × 浅 / 深 6 组合 token（纸色、圆角、展示字体、48px 网格、极光渐变标题、玻璃 blur(18px)、进度线、主题色 meta）、`localStorage` 刷新恢复、风格 / 主题 / Excel·Word·PPT 子标签滑动指示器对齐、滚动进度线与粘性顶栏、标题、环境自检、无外部链接、11 个示例文件生成并复制到 `downloads/office-autopilot-samples/`、6 个占位符映射、建议文件名含 `{{姓名}}`、批量生成 12 份 DOCX、真实下载 ZIP 并校验包含 12 个按姓名命名的 docx、Excel 合并 19 行、Excel 分组汇总报表、Word 预览替换 14 处、执行替换并下载 ZIP、文档检查识别占位符与问题、PPT 蓝图生成 7 页并下载合法 PPTX、工作流演练通过、工作流运行产出 19 个文件、移动端三风格切换与各页面无横向溢出
+- **0 个 console error**、**0 个 page error**、**0 个失败请求**、**0 个 4xx/5xx 响应**、**0 个外部请求**（完全离线）
+
+截图（`/workspace/projects/office-autopilot-screenshots/`）：
+
+| 文件 | 内容 |
+|---|---|
+| `01-desktop-overview.png` / `02-desktop-overview-samples.png` | 桌面端总览（生成示例文件前后） |
+| `03-desktop-batch-fill-preview.png` / `04-desktop-batch-fill-result.png` | 模板批量生成：映射预览、生成结果 |
+| `05-desktop-excel-merge.png` / `06-desktop-excel-summary.png` | Excel 合并、分组汇总 |
+| `07-desktop-word-replace-preview.png` / `08-desktop-word-inspect.png` | Word 预览替换、文档检查 |
+| `09-desktop-ppt-blueprint.png` | PPT JSON 蓝图生成 |
+| `10-desktop-workflow-editor.png` / `11-desktop-workflow-dryrun.png` / `12-desktop-workflow-result.png` | 工作流编辑器、演练、运行结果 |
+| `13-mobile-overview.png` / `14-mobile-batch-fill.png` / `15-mobile-workflow.png` | 移动端（390×844）总览、模板批量生成、工作流 |
+| `v2-editorial-light.png` / `v2-hardware-light.png` / `v2-aurora-dark.png` | v2 设计系统三风格总览对照（社论浅色 / 工程手册浅色 / 极光深色） |
+| `v2-batch-fill-hardware.png` / `v2-mobile-editorial.png` | v2 工程手册风批量生成结果、移动端社论风总览 |
+
+---
+
+## 8. 零 AI / 离线 / 隐私
+
+- **无任何 AI / LLM 调用**：没有 API Key、没有云端 SDK、没有模型推理；填充、替换、合并、拆分、清洗、汇总、蓝图排版全部是确定性规则。
+- **零外部资源**：前端不引用 Google Fonts / CDN / 统计脚本；`tests/test_web.py` 与 Playwright 均断言页面无外部链接与外部请求。
+- **数据不出本机**：服务器默认绑定 `127.0.0.1`，上传与产物只写入本机 `data/` 目录；不收集遥测。
+- 不使用 Cookie 登录体系，请勿把服务暴露到公网（`--host 0.0.0.0` 需自行评估风险）。
+
+---
+
+## 9. 已知限制（如实说明）
+
+1. **PDF 转换依赖本机 LibreOffice**：当前环境未安装，因此 Web/CLI 中 PDF 路径通过「未安装提示」测试 + 假 `soffice` 脚本验证了调用与解析逻辑；安装 LibreOffice 后即真实可用。
+2. **PPT 合并**：SmartArt（diagram）、图表（chart）、嵌入 OLE、音视频不会复制（跳过并在 warnings 中提示）；母版/主题/字体沿用第一个演示文稿，后续文稿的特殊配色可能被统一；所有复制页使用空白版式，演讲者备注只复制纯文本，动画/切换不复制。
+3. **Word 合并**：页眉/页脚/页面设置以第一个文档为准；`docxcompose` 不可用时退回基础合并（不复制图片）。复杂域、题注编号在合并后可能需要重新更新。
+4. **Word 模板填充**：`docxtpl` 渲染失败（非 Jinja 语法的占位符）时退回逐段安全替换，此模式不支持 `{% %}` 控制语句，只替换 `{{变量}}`。
+5. **Excel 清洗**：仅接受 `.xlsx`；只重写目标工作表（其余工作表原样保留），目标表的批注、条件格式、合并单元格等复杂格式不保留（会重新套用标准表头样式与列宽）。数字规范化对 `00123` 这类前导零字符串保持文本。
+6. **Excel 模板填充与公式**：公式文本保留，占位符替换不会触发重算；用 Excel / LibreOffice 打开后会自动重算。
+7. **PPT 大纲提取的标题**：没有标题占位符时按「字号大且靠上」的启发式选择主标题（对文本框排版的自制模板足够，但对特殊版式可能不准，正文/备注/表格仍完整提取）。
+8. **旧版二进制格式**：不支持 `.doc` / `.xls` / `.ppt`（仅 `.docx` / `.xlsx` / `.pptx`，需要时请先用 Office/LibreOffice 另存为 OOXML）。
+9. **规模上限**：单次批量生成 5000 行、单次最多处理 60 个文件、单次上传 200 MB、Excel 拆分最多 500 组。
+10. **PPT 蓝图**：表格最多 10 列 × 30 行、KPI 卡片最多 8 个、要点最多 12 条、整份蓝图最多 60 页。
+11. **CSV 编码**：自动尝试 `utf-8-sig` / `utf-8` / `gb18030`，其它编码请先转 UTF-8。
+
+---
+
+## 10. 第三方与许可
+
+- 本项目基于 [`dream-zjk/officekit`](https://github.com/dream-zjk/officekit)（MIT，© 2026 ZHANG8）扩展，`officekit/` 目录原样收录其核心代码；根目录 `LICENSE` 为 MIT 并保留原版权声明。
+- 依赖库许可：python-docx (MIT)、openpyxl (MIT)、python-pptx (MIT)、Jinja2 (BSD-3-Clause)、docxtpl (LGPL-2.1-only，通过公开 API 调用)、docxcompose (MIT)、lxml (BSD-3-Clause)、Flask (BSD-3-Clause)、Pillow (MIT-CMU)。
+- 完整声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
+---
+
+## 11. 常见问题
+
+**Q：端口被占用？** `python server.py --port 9000` 或 `OAP_PORT=9000 ./start.sh`。
+**Q：数据存在哪里？** 默认 `./data/`（`uploads/`、`outputs/`、`recipes/`、`samples/`、`jobs.json`），可随时删除或通过 `--data-dir` 指定。
+**Q：如何卸载？** 删除目录即可；程序不会写入系统其它位置（`pip install` 的依赖除外）。
+**Q：PDF 转换不可用？** 安装 LibreOffice 后重启服务；或在 `OAP_SOFFICE` 环境变量指定 `soffice` 可执行文件路径。其余功能不受影响。

@@ -1,0 +1,4 @@
+Placeholder file: ensures package subdirectories like `docx/parts`, `pptx/oxml`, `pptx/shapes`
+exist inside the PyInstaller bundle. python-docx / python-pptx resolve their templates via
+`<subdir>/../templates/...`; on POSIX the intermediate directory must exist even though the
+Python modules themselves live in the PYZ archive rather than as extracted files. Do not delete.
