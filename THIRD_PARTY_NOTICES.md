@@ -47,6 +47,12 @@ Excel / Word / PPT 工具箱、JSON 蓝图排版、工作流引擎与本地 Web 
 | Flask（含 Werkzeug / itsdangerous / Jinja2 / click / blinker） | 3.1.3 | BSD-3-Clause | 本地 Web 工作台 |
 | Pillow | 13.0.0 | MIT-CMU (HPND) | 生成示例 Logo 图片（可选） |
 | et-xmlfile | 2.0.0 | MIT | openpyxl 的 XML 写入依赖 |
+| pypdf | 6.21.4 | BSD-3-Clause | PDF 合并 / 拆分抽页 / AES-256 加密解密 / 水印叠加（v1.1） |
+| reportlab | 5.1.0 | BSD-3-Clause | PDF 中文水印透明叠加层生成（v1.1） |
+| pdfplumber | 0.11.11 | MIT | PDF 逐页文字提取与表格识别（v1.1） |
+| pdfminer.six | 20260107 | MIT | pdfplumber 的底层 PDF 解析依赖 |
+| pypdfium2（含 PDFium） | 5.16.0 | Apache-2.0 / BSD-3-Clause（PDFium） | pdfplumber 的渲染依赖（本地动态库） |
+| cryptography（pypdf AES 加密依赖） | 50.0.2 | Apache-2.0 / BSD-3-Clause | 为 PDF 提供 AES-256 加密（可选，缺失时回退 AES-128） |
 | pytest（仅开发/测试） | 9.2.0 | MIT | 单元测试 |
 | playwright（仅端到端验证） | 1.66.1 | Apache-2.0 | 无头 Chromium 界面验证（不随程序运行） |
 
@@ -59,3 +65,4 @@ Excel / Word / PPT 工具箱、JSON 蓝图排版、工作流引擎与本地 Web 
 
 - 界面不加载任何外部字体或 CDN；CSS 使用操作系统本地字体栈（PingFang SC / Microsoft YaHei 等）。
 - 生成的 Office 文档内声明的中文字体为系统常见的 `Microsoft YaHei`（微软雅黑），在未安装该字体的系统上由 Office / LibreOffice 自动回退，不涉及字体文件分发。
+- PDF 中文水印（v1.1）：优先在运行时查找本机系统 CJK 字体（Linux：文泉驿 / Noto CJK，macOS：PingFang / STHeiti，Windows：微软雅黑 / 黑体 / 宋体，也可用环境变量 `OAP_CJK_FONT` 指定 `.ttf`/`.ttc`），仅将所选字体子集嵌入生成的 PDF；找不到任何系统 CJK 字体时退回 reportlab 内置 CID 字体 `STSong-Light`（不嵌入字形，由阅读器字体回退）。本项目不随包分发任何字体文件。

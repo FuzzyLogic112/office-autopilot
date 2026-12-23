@@ -57,6 +57,8 @@
       <button class="nav-item" role="tab" aria-selected="false" data-tab="word"><span class="nav-num">04</span><span>Word 工具</span></button>
       <button class="nav-item" role="tab" aria-selected="false" data-tab="ppt"><span class="nav-num">05</span><span>PPT 工具</span></button>
       <button class="nav-item" role="tab" aria-selected="false" data-tab="workflow"><span class="nav-num">06</span><span>批处理工作流</span></button>
+      <button class="nav-item" role="tab" aria-selected="false" data-tab="pdf"><span class="nav-num">07</span><span>PDF 工具</span></button>
+      <button class="nav-item" role="tab" aria-selected="false" data-tab="watch"><span class="nav-num">08</span><span>文件夹监控</span></button>
     </nav>
     <div class="sidebar-foot">
       <div class="badge-row">
@@ -99,15 +101,17 @@
     <!-- ============ 01 总览 ============ -->
     <section class="panel active" id="panel-overview" role="tabpanel">
       <div class="hero card">
-        <div class="eyebrow mono">LOCAL OFFICE AUTOMATION WORKBENCH · v1.0</div>
+        <div class="eyebrow mono">LOCAL OFFICE AUTOMATION WORKBENCH · v1.1</div>
         <h1>OfficeAutoPilot <span class="hero-cn">办公自动驾驶</span></h1>
-        <p class="lead">一个纯本地、零 AI 的办公自动化套件：用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档，也覆盖日常的合并、拆分、清洗、替换、提取与汇总。所有规则都是确定性的，结果可预期、可复现。</p>
+        <p class="lead">一个纯本地、零 AI 的办公自动化套件：用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档，也覆盖日常的合并、拆分、清洗、替换、提取与汇总；v1.1 新增 <strong>PDF 工具箱</strong>（无需 LibreOffice）、<strong>Excel → 原生可编辑图表 PPT</strong> 与<strong>监控文件夹自动跑</strong>。所有规则都是确定性的，结果可预期、可复现。</p>
         <div class="hero-badges">
           <span class="badge badge-green">Word .docx</span>
           <span class="badge badge-green">Excel .xlsx</span>
           <span class="badge badge-green">PowerPoint .pptx</span>
-          <span class="badge badge-amber">模板批量生成</span>
-          <span class="badge">合并 · 拆分 · 清洗 · 替换 · 提取 · 汇总</span>
+          <span class="badge badge-green">PDF 工具箱</span>
+          <span class="badge badge-amber">Excel → 图表 PPT</span>
+          <span class="badge badge-amber">监控文件夹自动跑</span>
+          <span class="badge">合并 · 拆分 · 清洗 · 替换 · 提取 · 汇总 · 水印</span>
         </div>
         <div class="hero-actions">
           <button class="btn btn-primary btn-lg" id="btn-generate-samples">
@@ -157,7 +161,7 @@
       <div class="section-head mt">
         <div>
           <div class="eyebrow mono">QUICK START</div>
-          <h2>六个工作区</h2>
+          <h2>八个工作区</h2>
         </div>
       </div>
       <div class="feature-grid">
@@ -182,7 +186,7 @@
         <button class="feature card" data-goto="ppt">
           <div class="feature-num mono">04</div>
           <h3>PPT 工具</h3>
-          <p>多演示文稿合并、批量替换、提取标题 / 正文 / 表格 / 备注大纲，以及 JSON 蓝图 → 精美 PPTX 的确定性生成。</p>
+          <p>多演示文稿合并、批量替换、提取标题 / 正文 / 表格 / 备注大纲、JSON 蓝图 → 精美 PPTX，以及 <strong>Excel → 带原生可编辑图表的 5 页 PPT</strong>。</p>
           <span class="feature-go">打开 →</span>
         </button>
         <button class="feature card" data-goto="workflow">
@@ -191,8 +195,20 @@
           <p>把多个操作串成可复用的 JSON 配方，一键运行、失败自动回滚；内置示例流水线，另存自己的配方。</p>
           <span class="feature-go">打开 →</span>
         </button>
-        <button class="feature card" data-goto="workflow">
+        <button class="feature card" data-goto="pdf">
           <div class="feature-num mono">06</div>
+          <h3>PDF 工具箱</h3>
+          <p>合并、拆分抽页、对角中文水印、AES-256 加密 / 解密、提取逐页文字与表格——纯本地完成，<strong>无需 LibreOffice</strong>。</p>
+          <span class="feature-go">打开 →</span>
+        </button>
+        <button class="feature card" data-goto="watch">
+          <div class="feature-num mono">07</div>
+          <h3>文件夹监控</h3>
+          <p>监控指定文件夹，按 SHA-256 指纹去重后自动执行清洗 / 水印 / 图表 PPT / 工作流，自动归档与错误隔离。</p>
+          <span class="feature-go">打开 →</span>
+        </button>
+        <button class="feature card" data-goto="workflow">
+          <div class="feature-num mono">08</div>
           <h3>PDF 转换（可选）</h3>
           <p>检测到本机 LibreOffice 时，可把 Word / Excel / PPT 批量转换为 PDF；未安装时明确提示，不会报错崩溃。</p>
           <span class="feature-go">查看 →</span>
@@ -512,10 +528,10 @@
           <div class="card-head"><h2>文档检查（任意 Office 文件）</h2>
             <button class="btn btn-ghost btn-sm" data-sample-fill="word-inspect" data-sample-files="录用通知书模板.docx">使用示例文件</button>
           </div>
-          <div class="dropzone dropzone-wide" id="dz-word-inspect" data-accept=".docx,.xlsx,.pptx" data-multiple="false">
+          <div class="dropzone dropzone-wide" id="dz-word-inspect" data-accept=".docx,.xlsx,.pptx,.pdf" data-multiple="false">
             <div class="dz-icon">＋</div>
-            <div class="dz-text">点击或拖拽一个 .docx / .xlsx / .pptx 文件</div>
-            <div class="dz-hint">查看大纲、统计、占位符 {{变量}}、空单元格 / 未填充标签与问题列表</div>
+            <div class="dz-text">点击或拖拽一个 .docx / .xlsx / .pptx / .pdf 文件</div>
+            <div class="dz-hint">查看大纲、统计、占位符 {{变量}}、空单元格 / 未填充标签与问题列表（PDF 显示页数 / 元数据 / 逐页文字长度）</div>
           </div>
           <div class="dz-files" id="dz-word-inspect-files"></div>
           <div class="action-row"><button class="btn btn-primary" data-action="inspect">开始检查</button></div>
@@ -539,6 +555,7 @@
         <button class="subtab" data-sub="ppt-replace">批量替换</button>
         <button class="subtab" data-sub="ppt-extract">提取大纲</button>
         <button class="subtab" data-sub="ppt-blueprint">蓝图生成</button>
+        <button class="subtab" data-sub="ppt-chart">Excel → 图表 PPT</button>
       </div>
 
       <div class="subpanel active" id="sub-ppt-merge">
@@ -630,6 +647,66 @@
           <div class="result" id="res-ppt-blueprint" hidden></div>
         </div>
       </div>
+
+      <div class="subpanel" id="sub-ppt-chart">
+        <div class="card">
+          <div class="card-head">
+            <h2>Excel / CSV → 带原生可编辑图表的 PPT</h2>
+            <button class="btn btn-ghost btn-sm" data-sample-fill="ppt-chart" data-sample-files="月度销售数据.xlsx">使用示例文件</button>
+          </div>
+          <p class="body-text small">上传表格后自动识别工作表、类别列与数值列，生成 5 页 PPT：封面 → KPI 摘要 → <strong>PowerPoint 原生可编辑图表</strong>（可右键「编辑数据」，不是图片）→ 带样式数据表 → 由数字确定性推导的结论页。零 AI。</p>
+          <div class="dropzone dropzone-wide" id="dz-ppt-chart" data-accept=".xlsx,.csv" data-multiple="false">
+            <div class="dz-icon">＋</div>
+            <div class="dz-text">点击或拖拽一个 .xlsx / .csv 文件</div>
+            <div class="dz-hint">第一行为表头；上传后自动解析工作表、列信息与前 5 行预览</div>
+          </div>
+          <div class="dz-files" id="dz-ppt-chart-files"></div>
+          <div id="chart-options" hidden>
+            <div class="form-row wrap">
+              <label class="inline-label" for="chart-sheet">工作表</label>
+              <select class="input select" id="chart-sheet"></select>
+              <label class="inline-label" for="chart-category">类别列</label>
+              <select class="input select" id="chart-category"></select>
+              <span class="hint" id="chart-info"></span>
+            </div>
+            <div class="sub-h">数值列（可多选，建议 1–2 列以便阅读）</div>
+            <div class="chip-checks" id="chart-values"></div>
+            <div class="form-row wrap">
+              <label class="inline-label" for="chart-type">图表类型</label>
+              <select class="input select" id="chart-type">
+                <option value="column">column · 簇状柱状图</option>
+                <option value="bar">bar · 条形图</option>
+                <option value="line">line · 折线图</option>
+                <option value="pie">pie · 饼图</option>
+              </select>
+              <label class="inline-label" for="chart-aggregate">分组聚合</label>
+              <select class="input select" id="chart-aggregate">
+                <option value="">不聚合（逐行展示）</option>
+                <option value="sum">求和 sum（按类别汇总）</option>
+                <option value="avg">平均 avg</option>
+                <option value="count">计数 count</option>
+              </select>
+              <label class="inline-label" for="chart-theme">主题</label>
+              <select class="input select" id="chart-theme">
+                <option value="slate">slate · 石板绿</option>
+                <option value="warm">warm · 暖陶色</option>
+                <option value="mono">mono · 黑白灰</option>
+              </select>
+            </div>
+            <div class="form-row wrap">
+              <input type="text" class="input" id="chart-title" placeholder="演示文稿主标题（留空自动生成）">
+              <input type="text" class="input" id="chart-subtitle" placeholder="副标题（留空自动生成）">
+            </div>
+            <div class="sub-h">数据预览（前 5 行）</div>
+            <div class="table-wrap"><table class="tbl tbl-preview" id="chart-preview-table"></table></div>
+            <div class="action-row">
+              <button class="btn btn-primary" id="btn-chart-run" disabled>生成图表 PPT<span class="cta-arrow" aria-hidden="true">→</span></button>
+              <span class="hint" id="chart-run-hint"></span>
+            </div>
+          </div>
+          <div class="result" id="res-ppt-chart" hidden></div>
+        </div>
+      </div>
     </section>
 
     <!-- ============ 06 批处理工作流 ============ -->
@@ -705,6 +782,221 @@
           <button class="btn btn-ghost btn-sm" id="btn-refresh-jobs-2">刷新</button>
         </div>
         <div id="job-log" class="jobs-list"><div class="empty">暂无任务记录</div></div>
+      </div>
+    </section>
+
+    <!-- ============ 07 PDF 工具 ============ -->
+    <section class="panel" id="panel-pdf" role="tabpanel">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow mono">PDF TOOLKIT · NO LIBREOFFICE REQUIRED</div>
+          <h1>PDF 工具</h1>
+          <p class="lead sm">纯 Python 本地处理：合并、拆分抽页、对角中文水印、AES-256 加密 / 解密、提取逐页文字与表格。全部离线完成，零 AI。</p>
+        </div>
+        <div class="preset-row"><span class="badge badge-green">无需 LibreOffice</span><span class="badge">pypdf · reportlab · pdfplumber</span></div>
+      </div>
+      <div class="subtabs" data-group="pdf">
+        <span class="subtab-thumb" aria-hidden="true"></span>
+        <button class="subtab active" data-sub="pdf-merge">合并</button>
+        <button class="subtab" data-sub="pdf-split">拆分抽页</button>
+        <button class="subtab" data-sub="pdf-watermark">加水印</button>
+        <button class="subtab" data-sub="pdf-security">加密解密</button>
+        <button class="subtab" data-sub="pdf-extract">提取文字 / 表格</button>
+      </div>
+
+      <div class="subpanel active" id="sub-pdf-merge">
+        <div class="card">
+          <div class="card-head"><h2>合并多个 PDF</h2>
+            <button class="btn btn-ghost btn-sm" data-sample-fill="pdf-merge" data-sample-files="示例合同.pdf">使用示例文件</button>
+          </div>
+          <div class="dropzone dropzone-wide" id="dz-pdf-merge" data-accept=".pdf" data-multiple="true">
+            <div class="dz-icon">＋</div>
+            <div class="dz-text">点击或拖拽多个 .pdf 文件（按顺序合并）</div>
+            <div class="dz-hint">按列表顺序合并全部页面并保留原页面内容</div>
+          </div>
+          <div class="dz-files" id="dz-pdf-merge-files"></div>
+          <div class="action-row"><button class="btn btn-primary" data-action="pdf-merge">开始合并</button></div>
+          <div class="result" id="res-pdf-merge" hidden></div>
+        </div>
+      </div>
+
+      <div class="subpanel" id="sub-pdf-split">
+        <div class="card">
+          <div class="card-head"><h2>拆分 / 抽取页面</h2>
+            <button class="btn btn-ghost btn-sm" data-sample-fill="pdf-split" data-sample-files="示例合同.pdf">使用示例文件</button>
+          </div>
+          <div class="dropzone dropzone-wide" id="dz-pdf-split" data-accept=".pdf" data-multiple="false">
+            <div class="dz-icon">＋</div>
+            <div class="dz-text">点击或拖拽一个 .pdf 文件</div>
+            <div class="dz-hint">每页拆成一个 PDF、按页码范围抽取，或每 N 页拆一组；多于 1 个文件自动打包 ZIP</div>
+          </div>
+          <div class="dz-files" id="dz-pdf-split-files"></div>
+          <div class="form-row wrap">
+            <label class="inline-label" for="pdf-split-mode">拆分方式</label>
+            <select class="input select" id="pdf-split-mode">
+              <option value="single">每页拆成一个 PDF</option>
+              <option value="ranges">按页码范围抽取（如 1-3,5,8-10）</option>
+              <option value="chunks">每 N 页拆一组</option>
+            </select>
+            <input type="text" class="input" id="pdf-split-ranges" placeholder="页码范围，例如 1-3,5,8-10" disabled>
+            <input type="number" class="input input-narrow" id="pdf-split-chunk" min="1" value="2" disabled>
+          </div>
+          <div class="action-row"><button class="btn btn-primary" data-action="pdf-split">开始拆分</button></div>
+          <div class="result" id="res-pdf-split" hidden></div>
+        </div>
+      </div>
+
+      <div class="subpanel" id="sub-pdf-watermark">
+        <div class="card">
+          <div class="card-head"><h2>添加中文 / 英文文字水印</h2>
+            <button class="btn btn-ghost btn-sm" data-sample-fill="pdf-watermark" data-sample-files="示例合同.pdf">使用示例文件</button>
+          </div>
+          <div class="dropzone dropzone-wide" id="dz-pdf-watermark" data-accept=".pdf" data-multiple="false">
+            <div class="dz-icon">＋</div>
+            <div class="dz-text">点击或拖拽一个 .pdf 文件</div>
+            <div class="dz-hint">在所有页面居中叠加半透明对角文字水印；中文优先嵌入系统 CJK 字体，找不到时自动退回内置 CID 字体</div>
+          </div>
+          <div class="dz-files" id="dz-pdf-watermark-files"></div>
+          <div class="form-row wrap">
+            <label class="inline-label" for="pdf-wm-text">水印文字</label>
+            <input type="text" class="input" id="pdf-wm-text" value="内部资料 · 仅供内部使用" style="flex:1 1 260px">
+            <label class="inline-label" for="pdf-wm-opacity">透明度</label>
+            <input type="number" class="input input-narrow" id="pdf-wm-opacity" min="0.02" max="1" step="0.01" value="0.15">
+            <label class="inline-label" for="pdf-wm-size">字号</label>
+            <input type="number" class="input input-narrow" id="pdf-wm-size" min="8" max="300" value="48">
+            <label class="inline-label" for="pdf-wm-angle">角度</label>
+            <input type="number" class="input input-narrow" id="pdf-wm-angle" min="-90" max="90" value="45">
+          </div>
+          <div class="action-row"><button class="btn btn-primary" data-action="pdf-watermark">添加水印</button></div>
+          <div class="result" id="res-pdf-watermark" hidden></div>
+        </div>
+      </div>
+
+      <div class="subpanel" id="sub-pdf-security">
+        <div class="card">
+          <div class="card-head"><h2>加密 / 解密 PDF</h2>
+            <button class="btn btn-ghost btn-sm" data-sample-fill="pdf-security" data-sample-files="示例合同.pdf">使用示例文件</button>
+          </div>
+          <div class="dropzone dropzone-wide" id="dz-pdf-security" data-accept=".pdf" data-multiple="false">
+            <div class="dz-icon">＋</div>
+            <div class="dz-text">点击或拖拽一个 .pdf 文件</div>
+            <div class="dz-hint">加密：设置打开密码（AES-256）；解密：上传加密 PDF 并输入正确密码解除保护</div>
+          </div>
+          <div class="dz-files" id="dz-pdf-security-files"></div>
+          <div class="form-row wrap">
+            <label class="inline-label" for="pdf-sec-mode">操作</label>
+            <select class="input select" id="pdf-sec-mode">
+              <option value="encrypt">加密（设置打开密码，AES-256）</option>
+              <option value="decrypt">解密（输入正确密码解锁）</option>
+            </select>
+            <input type="password" class="input" id="pdf-sec-password" placeholder="输入密码（至少 4 位）" autocomplete="new-password">
+          </div>
+          <div class="action-row"><button class="btn btn-primary" data-action="pdf-security">执行</button><span class="hint" id="pdf-sec-hint"></span></div>
+          <div class="result" id="res-pdf-security" hidden></div>
+        </div>
+      </div>
+
+      <div class="subpanel" id="sub-pdf-extract">
+        <div class="card">
+          <div class="card-head"><h2>提取文字 / 表格 · 检查 PDF</h2>
+            <button class="btn btn-ghost btn-sm" data-sample-fill="pdf-extract" data-sample-files="示例合同.pdf">使用示例文件</button>
+          </div>
+          <div class="dropzone dropzone-wide" id="dz-pdf-extract" data-accept=".pdf" data-multiple="false">
+            <div class="dz-icon">＋</div>
+            <div class="dz-text">点击或拖拽一个 .pdf 文件</div>
+            <div class="dz-hint">逐页提取文字到 .txt / .md，或识别表格并导出带样式的 .xlsx（多工作表 / 合并单表）</div>
+          </div>
+          <div class="dz-files" id="dz-pdf-extract-files"></div>
+          <div class="form-row wrap">
+            <label class="inline-label" for="pdf-extract-kind">提取内容</label>
+            <select class="input select" id="pdf-extract-kind">
+              <option value="tables">表格 → 带样式 .xlsx</option>
+              <option value="text-md">逐页文字 → Markdown (.md)</option>
+              <option value="text-txt">逐页文字 → 纯文本 (.txt)</option>
+              <option value="both">逐页文字（TXT + MD）→ ZIP</option>
+            </select>
+            <label class="inline-label" for="pdf-extract-table-mode">表格模式</label>
+            <select class="input select" id="pdf-extract-table-mode">
+              <option value="per_table">每张表一个工作表</option>
+              <option value="merged">全部合并到一个工作表</option>
+            </select>
+          </div>
+          <div class="action-row wrap">
+            <button class="btn btn-primary" data-action="pdf-extract">开始提取</button>
+            <button class="btn btn-ghost" data-action="pdf-inspect">检查 PDF（页数 / 元数据 / 逐页文字长度）</button>
+          </div>
+          <div class="result" id="res-pdf-extract" hidden></div>
+          <div class="result" id="res-pdf-inspect" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 08 文件夹监控 ============ -->
+    <section class="panel" id="panel-watch" role="tabpanel">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow mono">FOLDER WATCHER · TRUE AUTOPILOT</div>
+          <h1>文件夹监控</h1>
+          <p class="lead sm">纯 Python 后台轮询监控文件夹：按内容指纹（路径 + SHA-256 + mtime）去重，自动执行 Excel 清洗 / 分组汇总、Word 替换、PDF 水印、Excel → 图表 PPT 或工作流配方，并归档 / 隔离源文件。</p>
+        </div>
+        <div class="preset-row">
+          <button class="btn btn-primary btn-sm" id="btn-watch-preset">一键载入示例监控</button>
+          <button class="btn btn-ghost btn-sm" id="btn-watch-refresh">刷新</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><div class="eyebrow mono">WATCH SERVICE</div><h2>后台轮询服务</h2></div>
+          <div class="preset-row">
+            <span class="badge" id="watch-status-badge">检查中…</span>
+            <button class="btn btn-ghost btn-sm" id="btn-watch-toggle">启动后台轮询</button>
+            <button class="btn btn-primary btn-sm" id="btn-watch-scan">立即扫描一次</button>
+          </div>
+        </div>
+        <p class="body-text small" id="watch-status-note">后台轮询线程由本地服务托管，关闭服务时自动优雅退出；也可以随时手动「立即扫描一次」确定性触发。</p>
+        <div class="hint mono" id="watch-last-scan"></div>
+        <div class="result" id="watch-events" hidden></div>
+      </div>
+
+      <div class="grid-2 mt">
+        <div class="card">
+          <div class="card-head">
+            <div><div class="eyebrow mono">RULE BUILDER</div><h2>新增 / 编辑规则</h2></div>
+            <button class="btn btn-ghost btn-sm" id="btn-watch-reset">清空表单</button>
+          </div>
+          <div class="form-row"><label class="inline-label" for="watch-name">规则名称</label><input class="input" id="watch-name" placeholder="例如：月报自动清洗"></div>
+          <div class="form-row"><label class="inline-label" for="watch-dir">监控目录</label><input class="input mono" id="watch-dir" placeholder="要监控的文件夹绝对路径"></div>
+          <div class="form-row"><label class="inline-label" for="watch-out">输出目录</label><input class="input mono" id="watch-out" placeholder="处理结果输出目录"></div>
+          <div class="form-row"><label class="inline-label" for="watch-archive">归档目录</label><input class="input mono" id="watch-archive" placeholder="可选：成功后把源文件移入"></div>
+          <div class="form-row"><label class="inline-label" for="watch-error">错误目录</label><input class="input mono" id="watch-error" placeholder="可选：失败源文件隔离"></div>
+          <div class="form-row wrap">
+            <label class="inline-label" for="watch-glob">文件匹配</label><input class="input input-narrow mono" id="watch-glob" value="*.*">
+            <label class="inline-label" for="watch-action">动作</label><select class="input select" id="watch-action"></select>
+            <label class="inline-label" for="watch-interval">间隔(秒)</label><input type="number" class="input input-narrow" id="watch-interval" min="2" value="5">
+          </div>
+          <div class="form-row"><label class="inline-label" for="watch-params">动作参数（JSON）</label></div>
+          <textarea class="code-editor" id="watch-params" rows="4" spellcheck="false" placeholder='{"text": "内部资料 · 仅供内部使用"}'></textarea>
+          <div class="form-row"><label class="check"><input type="checkbox" id="watch-enabled" checked> 启用该规则</label></div>
+          <div class="action-row"><button class="btn btn-primary" id="btn-watch-save">保存规则</button><span class="hint" id="watch-form-hint"></span></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><div class="eyebrow mono">RULES</div><h2>监控规则</h2></div><span class="badge" id="watch-rules-count">0</span></div>
+          <div id="watch-rules" class="wf-list"><div class="empty">还没有监控规则，点击右上角「一键载入示例监控」试试。</div></div>
+        </div>
+      </div>
+
+      <div class="card mt">
+        <div class="card-head">
+          <div><div class="eyebrow mono">PROCESSED LOG</div><h2>已处理文件记录（最近 100 条）</h2></div>
+          <button class="btn btn-ghost btn-sm" id="btn-watch-clear">清空记录</button>
+        </div>
+        <div class="table-wrap">
+          <table class="tbl" id="watch-history-table">
+            <thead><tr><th>时间</th><th>规则</th><th>文件</th><th>状态</th><th>说明 / 输出</th></tr></thead>
+            <tbody><tr><td colspan="5" class="empty">暂无处理记录</td></tr></tbody>
+          </table>
+        </div>
       </div>
     </section>
 

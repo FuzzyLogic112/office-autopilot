@@ -4,7 +4,7 @@
 
 | 文件 | 用途 |
 |---|---|
-| `packaging/launcher.py` | 独立可执行文件入口：不带参数启动本地 Web 工作台（自动找空闲端口 + 打开浏览器）；带 CLI 子命令（`doctor` / `inspect` / `batch-fill` / `excel` / `word` / `ppt` / `workflow` / `make-samples` / `convert-pdf` / `serve`）时直接透传给 `cli.py`。 |
+| `packaging/launcher.py` | 独立可执行文件入口：不带参数启动本地 Web 工作台（自动找空闲端口 + 打开浏览器）；带 CLI 子命令（`doctor` / `inspect` / `batch-fill` / `excel` / `word` / `ppt` / `pdf` / `watch` / `workflow` / `make-samples` / `convert-pdf` / `serve`）时直接透传给 `cli.py`。 |
 | `packaging/office-autopilot.spec` | PyInstaller 跨平台单文件打包配置（Windows `.exe` / macOS 可执行 / Linux 可执行），自动打入 `web/`、`sample_data/`、`recipes/`、`officekit/`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`。 |
 | `packaging/github-workflows/release.yml` | GitHub Actions 三端构建 + 冒烟测试 + 自动发布 Release 的工作流模板。 |
 
@@ -76,7 +76,7 @@ curl -s http://127.0.0.1:8793/api/doctor | python -m json.tool | head  # 期望�
 kill -INT %1                                                            # 干净退出
 ```
 
-### Linux x64 发行包（本仓库已构建并附在 v1.0.0 Release）
+### Linux x64 发行包（本仓库已构建并附在 v1.0.0 / v1.1.0 Release）
 
 ```bash
 mkdir -p stage/OfficeAutoPilot-Linux-x64 dist-release

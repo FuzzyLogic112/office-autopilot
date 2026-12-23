@@ -24,6 +24,8 @@
     word: '04 · Word 工具',
     ppt: '05 · PPT 工具',
     workflow: '06 · 批处理工作流',
+    pdf: '07 · PDF 工具',
+    watch: '08 · 文件夹监控',
   };
 
   const state = {
@@ -37,6 +39,9 @@
     activeWfId: null,
     bpLoaded: false,
     metricRows: 0,
+    chartPreview: null,
+    watchData: null,
+    editingWatchId: null,
   };
 
   // ------------------------------------------------------------------
@@ -274,6 +279,7 @@
     if (name === 'overview') refreshJobs();
     if (name === 'ppt' && !state.bpLoaded) loadBlueprintSample(false);
     if (name === 'workflow') { loadWorkflows(); refreshJobs(); }
+    if (name === 'watch') loadWatch();
     const panel = document.getElementById('panel-' + name);
     requestAnimationFrame(() => refreshThumbs(panel || document));
     try { history.replaceState(null, '', '#' + name); } catch (e) { /* ignore */ }
@@ -379,6 +385,10 @@
 
   async function onDzChanged(id) {
     if (id === 'dz-bf-template' || id === 'dz-bf-data') updateBfHint();
+    if (id === 'dz-ppt-chart') {
+      try { await loadChartPreview(true); } catch (err) { toast('✗ 读取表格失败：' + (err.message || err), 'error'); }
+      return;
+    }
     const dz = state.dz[id];
     if (dz && dz.cfg.preview) await loadTablePreview(id);
   }
@@ -523,7 +533,9 @@
       samples: '示例', batch_fill: '模板', excel_merge: '合并', excel_split: '拆分', excel_clean: '清洗',
       excel_summary: '汇总', word_merge: 'Word', word_replace: '替换', word_extract_tables: '表格',
       word_extract_images: '图片', ppt_merge: 'PPT', ppt_replace: '替换', ppt_extract: '大纲',
-      ppt_blueprint: '蓝图', workflow_run: '流程', convert_pdf: 'PDF',
+      ppt_blueprint: '蓝图', ppt_chart: '图表', workflow_run: '流程', convert_pdf: 'PDF',
+      pdf_merge: 'PDF合', pdf_split: 'PDF拆', pdf_watermark: '水印', pdf_encrypt: '加密',
+      pdf_decrypt: '解密', pdf_extract_text: 'PDF文', pdf_extract_tables: 'PDF表', watch_scan: '监控',
     };
     return jobs.map((j) => {
       const links = (j.downloads || []).slice(0, 3).map((d) => `<a href="${esc(d.url)}" download>${esc(d.name)}</a>`).join('');
@@ -994,6 +1006,7 @@
               if (d.kind === 'docx') outlineHtml = (o.headings && o.headings.length) ? o.headings.map((h) => `<div style="padding-left:${(h.level - 1) * 14}px">${'#'.repeat(h.level)} ${esc(h.text)}</div>`).join('') : '<span class="hint">没有标题样式的大纲</span>';
               else if (d.kind === 'pptx') outlineHtml = (o.slides || []).map((s) => `<div>第 ${s.index} 页 · ${esc(s.title || '（无标题）')}</div>`).join('') || '<span class="hint">无幻灯片</span>';
               else if (d.kind === 'xlsx') outlineHtml = (o.sheets || []).map((s) => `<div>工作表「${esc(s.name)}」 ${esc(s.dimension || '')} </div>`).join('') || '<span class="hint">无工作表</span>';
+              else if (d.kind === 'pdf') outlineHtml = (o.pages || []).slice(0, 80).map((pg) => `<div>第 ${pg.index} 页 · ${pg.chars ?? '—'} 字符${pg.preview ? ' · ' + esc(pg.preview) : ''}</div>`).join('') || '<span class="hint">无法读取页面（可能已加密）</span>';
               const statsText = JSON.stringify(d.stats || {}, null, 1);
               return {
                 title: `${d.name} · ${d.valid ? '可以正常打开' : '无法正常打开'}`,
@@ -1284,6 +1297,591 @@
   }
 
   // ------------------------------------------------------------------
+  // Excel → 图表 PPT（原生可编辑图表）
+  // ------------------------------------------------------------------
+  async function loadChartPreview(forceDefaults = false) {
+    const ref = getRefs('dz-ppt-chart')[0];
+    const opts = $('#chart-options');
+    if (!ref) {
+      if (opts) opts.hidden = true;
+      const btn = $('#btn-chart-run');
+      if (btn) btn.disabled = true;
+      state.chartPreview = null;
+      return;
+    }
+    const sheetSel = $('#chart-sheet');
+    const sheet = (sheetSel && sheetSel.dataset.ready === '1' && sheetSel.value) ? sheetSel.value : undefined;
+    const data = await api('/api/ppt/chart-preview', {
+      method: 'POST', json: { job_id: ref.job_id, file: ref.file, sheet },
+    });
+    state.chartPreview = data;
+    renderChartPreview(data, forceDefaults);
+  }
+
+  function renderChartPreview(data, forceDefaults) {
+    const opts = $('#chart-options');
+    if (!opts) return;
+    opts.hidden = false;
+    const sheetSel = $('#chart-sheet');
+    sheetSel.innerHTML = (data.sheets || []).map((s) =>
+      `<option value="${esc(s)}" ${s === data.sheet ? 'selected' : ''}>${esc(s)}</option>`).join('');
+    sheetSel.dataset.ready = '1';
+    const catSel = $('#chart-category');
+    catSel.innerHTML = (data.columns || []).map((c) =>
+      `<option value="${esc(c)}" ${c === data.suggested.category_column ? 'selected' : ''}>${esc(c)}</option>`).join('');
+    const sug = new Set(data.suggested.value_columns || []);
+    $('#chart-values').innerHTML = (data.numeric_columns || []).length
+      ? data.numeric_columns.map((c) => `<label class="chip-check"><input type="checkbox" value="${esc(c)}" ${sug.has(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')
+      : '<span class="hint">没有识别到数值列，请检查表头与数据格式</span>';
+    $$('#chart-values input').forEach((cb) => cb.addEventListener('change', updateChartRunHint));
+    $('#chart-info').textContent = `${data.file} · 工作表「${data.sheet || '—'}」 · ${data.total_rows} 行 · ${(data.columns || []).length} 列`;
+    if (forceDefaults) {
+      $('#chart-type').value = data.suggested.chart_type || 'column';
+      $('#chart-aggregate').value = data.suggested.aggregate || '';
+      $('#chart-theme').value = data.suggested.theme || 'slate';
+      $('#chart-title').value = data.suggested.title || '';
+      $('#chart-subtitle').value = data.suggested.subtitle || '';
+    }
+    const cols = data.columns || [];
+    const rows = data.sample_rows || [];
+    let html = '<thead><tr><th>#</th>' + cols.map((c) => `<th>${esc(c)}</th>`).join('') + '</tr></thead><tbody>';
+    html += rows.map((r, i) => `<tr><td class="mono">${i + 1}</td>` + cols.map((c) => {
+      const v = r[c] ?? '';
+      return `<td title="${esc(v)}">${esc(v === '' ? '—' : v)}</td>`;
+    }).join('') + '</tr>').join('') + '</tbody>';
+    $('#chart-preview-table').innerHTML = html;
+    $('#res-ppt-chart').hidden = true;
+    updateChartRunHint();
+  }
+
+  function updateChartRunHint() {
+    const btn = $('#btn-chart-run');
+    if (!btn) return;
+    const checked = $$('#chart-values input:checked').map((i) => i.value);
+    btn.disabled = checked.length === 0;
+    const pv = state.chartPreview;
+    if (!pv) return;
+    const type = $('#chart-type').value;
+    let msg = `已选 ${checked.length} 个数值列（${checked.join('、') || '无'}） · 图表 ${type} · 主题 ${$('#chart-theme').value}`;
+    if (type === 'pie' && checked.length > 1) msg += ' · 饼图仅使用第一个数值列';
+    const agg = $('#chart-aggregate').value;
+    if (agg) msg += ` · 聚合 ${agg}`;
+    $('#chart-run-hint').textContent = msg;
+  }
+
+  function setupChartPpt() {
+    const sheetSel = $('#chart-sheet');
+    if (!sheetSel) return;
+    sheetSel.addEventListener('change', async () => {
+      try {
+        await withBusy(null, async () => { await loadChartPreview(false); });
+      } catch (err) { toast('✗ ' + (err.message || err), 'error'); }
+    });
+    ['#chart-type', '#chart-theme', '#chart-aggregate'].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.addEventListener('change', updateChartRunHint);
+    });
+    $('#btn-chart-run').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const resEl = $('#res-ppt-chart');
+      const ref = getRefs('dz-ppt-chart')[0];
+      if (!ref) { toast('请先上传表格文件', 'error'); return; }
+      const values = $$('#chart-values input:checked').map((i) => i.value);
+      if (!values.length) { toast('请至少勾选一个数值列', 'error'); return; }
+      const body = {
+        job_id: ref.job_id, file: ref.file, sheet: $('#chart-sheet').value,
+        category_column: $('#chart-category').value, value_columns: values,
+        chart_type: $('#chart-type').value, aggregate: $('#chart-aggregate').value || undefined,
+        theme: $('#chart-theme').value,
+      };
+      const t = $('#chart-title').value.trim();
+      if (t) body.title = t;
+      const st = $('#chart-subtitle').value.trim();
+      if (st) body.subtitle = st;
+      try {
+        await withBusy(btn, async () => {
+          try {
+            const d = await api('/api/ppt/chart-ppt', { method: 'POST', json: body });
+            const s = d.stats || {};
+            renderResult(resEl, {
+              title: `图表 PPT 已生成：${d.slides} 页 · ${d.chart_type_label}`,
+              stats: [
+                { label: '页数', value: String(d.slides) },
+                { label: '图表类型', value: d.chart_type_label },
+                { label: '主题', value: `${d.theme}（${d.theme_label}）` },
+                { label: '数据点', value: `${d.rows_used} 个 / 原表 ${d.source_rows} 行` },
+                { label: '合计', value: String(s.total ?? '—') },
+                { label: '平均', value: String(s.avg ?? '—') },
+              ],
+              warnings: d.warnings || [],
+              blocks: [
+                { title: '核心发现（确定性推导，零 AI）', html: miniList((d.takeaways || []).map((x) => ({ left: x }))) },
+                { title: '第 3 页为 PowerPoint 原生可编辑图表', html: '<div class="hint">图表是真实图表对象（可在 PowerPoint 中右键「编辑数据」修改），不是静态图片。</div>' },
+              ],
+              downloads: d.downloads || [],
+            });
+            toast(`✓ 已生成 ${d.slides} 页图表 PPT`);
+            refreshJobs();
+          } catch (err) {
+            renderError(resEl, err);
+            throw err;
+          }
+        });
+      } catch (err) { /* toast 已显示 */ }
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // PDF 工具箱
+  // ------------------------------------------------------------------
+  function setupPdfTools() {
+    const modeSel = $('#pdf-split-mode');
+    if (!modeSel) return;
+    const syncSplit = () => {
+      $('#pdf-split-ranges').disabled = modeSel.value !== 'ranges';
+      $('#pdf-split-chunk').disabled = modeSel.value !== 'chunks';
+    };
+    modeSel.addEventListener('change', syncSplit);
+    syncSplit();
+    const secMode = $('#pdf-sec-mode');
+    const syncSec = () => {
+      $('#pdf-sec-hint').textContent = secMode.value === 'encrypt'
+        ? '将输出带打开密码的新 PDF（AES-256）'
+        : '输入该 PDF 的打开密码后输出无密码版本';
+    };
+    secMode.addEventListener('change', syncSec);
+    syncSec();
+
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (!action || !action.startsWith('pdf-')) return;
+      try {
+        if (action === 'pdf-merge') {
+          const refs = requireFiles('dz-pdf-merge');
+          await runAction(btn, 'res-pdf-merge', async () => {
+            const d = await api('/api/pdf/merge', { method: 'POST', json: { inputs: refs } });
+            return {
+              title: `合并完成：${d.merged} 个 PDF → 共 ${d.pages} 页`,
+              stats: [{ label: '文件数', value: String(d.merged) }, { label: '总页数', value: String(d.pages) }, { label: '大小', value: d.size_human }],
+              blocks: [{ title: '合并清单', html: miniList(d.files.map((f) => ({ left: f.file, right: `${f.pages} 页` }))) }],
+              downloads: d.downloads || [],
+            };
+          });
+        } else if (action === 'pdf-split') {
+          const ref = requireFiles('dz-pdf-split')[0];
+          const mode = $('#pdf-split-mode').value;
+          const body = { job_id: ref.job_id, file: ref.file, mode };
+          if (mode === 'ranges') {
+            body.ranges = $('#pdf-split-ranges').value.trim();
+            if (!body.ranges) throw { message: '请输入页码范围，例如 1-3,5,8-10', code: 'missing_field' };
+          }
+          if (mode === 'chunks') body.chunk_size = Number($('#pdf-split-chunk').value) || 1;
+          await runAction(btn, 'res-pdf-split', async () => {
+            const d = await api('/api/pdf/split', { method: 'POST', json: body });
+            const modeCn = { single: '每页一个', ranges: '按页码范围', chunks: `每 ${body.chunk_size} 页一组` }[d.mode] || d.mode;
+            return {
+              title: `拆分完成：${d.total_pages} 页 → ${d.count} 个文件`,
+              stats: [{ label: '拆分方式', value: modeCn }, { label: '总页数', value: String(d.total_pages) },
+                { label: '产出文件', value: String(d.count) }, { label: '输出大小', value: d.size_human }],
+              blocks: [{ title: '拆分清单', html: `<div class="scroll-list">${miniList(d.files.map((f) => ({ left: f.name, right: `${f.pages} 页`, url: f.url || undefined })))}</div>` }],
+              downloads: d.downloads || [],
+            };
+          });
+        } else if (action === 'pdf-watermark') {
+          const ref = requireFiles('dz-pdf-watermark')[0];
+          const body = {
+            job_id: ref.job_id, file: ref.file,
+            text: $('#pdf-wm-text').value.trim(),
+            opacity: Number($('#pdf-wm-opacity').value), font_size: Number($('#pdf-wm-size').value),
+            angle: Number($('#pdf-wm-angle').value),
+          };
+          if (!body.text) throw { message: '请输入水印文字', code: 'missing_field' };
+          await runAction(btn, 'res-pdf-watermark', async () => {
+            const d = await api('/api/pdf/watermark', { method: 'POST', json: body });
+            return {
+              title: `水印添加完成：${d.pages} 页`,
+              stats: [{ label: '页数', value: String(d.pages) }, { label: '水印文字', value: d.text, small: true },
+                { label: '透明度', value: String(d.opacity) }, { label: '字体', value: d.font_embedded ? '已嵌入系统 CJK 字体' : '内置 CID 字体（未嵌入）', small: true }],
+              warnings: d.warnings || [], downloads: d.downloads || [],
+            };
+          });
+        } else if (action === 'pdf-security') {
+          const ref = requireFiles('dz-pdf-security')[0];
+          const mode = $('#pdf-sec-mode').value;
+          const password = $('#pdf-sec-password').value;
+          if (!password) throw { message: mode === 'encrypt' ? '请设置打开密码（至少 4 位）' : '请输入正确的密码', code: 'missing_field' };
+          await runAction(btn, 'res-pdf-security', async () => {
+            const d = await api(mode === 'encrypt' ? '/api/pdf/encrypt' : '/api/pdf/decrypt', {
+              method: 'POST', json: { job_id: ref.job_id, file: ref.file, password },
+            });
+            if (mode === 'encrypt') {
+              return {
+                title: `加密完成：${d.pages} 页 · ${d.algorithm}`,
+                stats: [{ label: '页数', value: String(d.pages) }, { label: '加密算法', value: d.algorithm }, { label: '状态', value: '需要密码打开' }],
+                warnings: d.warnings || [], downloads: d.downloads || [],
+              };
+            }
+            return {
+              title: d.was_encrypted ? `解密完成：${d.pages} 页已解除密码保护` : '该 PDF 未加密',
+              stats: [{ label: '页数', value: String(d.pages) }, { label: '原文件加密', value: d.was_encrypted ? '是' : '否' }, { label: '输出', value: '无密码版本' }],
+              warnings: d.warnings || [], downloads: d.downloads || [],
+            };
+          });
+        } else if (action === 'pdf-extract') {
+          const ref = requireFiles('dz-pdf-extract')[0];
+          const kind = $('#pdf-extract-kind').value;
+          await runAction(btn, 'res-pdf-extract', async () => {
+            if (kind === 'tables') {
+              const d = await api('/api/pdf/extract-tables', {
+                method: 'POST', json: { job_id: ref.job_id, file: ref.file, mode: $('#pdf-extract-table-mode').value },
+              });
+              return {
+                title: d.tables ? `表格提取完成：识别到 ${d.tables} 张表格` : '未检测到表格',
+                stats: [{ label: '表格数', value: String(d.tables) }, { label: '页数', value: String(d.pages) },
+                  { label: '导出模式', value: d.mode === 'merged' ? '合并单表' : '每表一工作表' }],
+                warnings: d.warnings || [],
+                blocks: d.details.length ? [{ title: '表格清单', html: miniList(d.details.map((t) => ({ left: `第 ${t.page} 页 · 表 ${t.table}（${t.sheet}）`, right: `${t.rows}×${t.cols}` }))) }] : [],
+                downloads: d.downloads || [],
+              };
+            }
+            const fmt = kind === 'text-md' ? 'md' : kind === 'text-txt' ? 'txt' : 'both';
+            const d = await api('/api/pdf/extract-text', { method: 'POST', json: { job_id: ref.job_id, file: ref.file, format: fmt } });
+            return {
+              title: `文字提取完成：${d.pages} 页，共 ${d.total_chars} 字符`,
+              stats: [{ label: '页数', value: String(d.pages) }, { label: '总字符数', value: String(d.total_chars) },
+                { label: '输出格式', value: String(d.format || fmt).toUpperCase() }],
+              warnings: d.warnings || [],
+              blocks: [{ title: '逐页字符数', html: `<div class="hint mono">${(d.per_page_chars || []).map((n, i) => `第${i + 1}页:${n}`).join(' · ')}</div>` }],
+              downloads: d.downloads || [],
+            };
+          });
+        } else if (action === 'pdf-inspect') {
+          const ref = requireFiles('dz-pdf-extract')[0];
+          await runAction(btn, 'res-pdf-inspect', async () => {
+            const d = await api('/api/pdf/inspect', { method: 'POST', json: { job_id: ref.job_id, file: ref.file } });
+            const meta = Object.entries(d.metadata || {}).map(([k, v]) => `<div><span class="mono">${esc(k)}</span>：${esc(v)}</div>`).join('') || '<span class="hint">无元数据</span>';
+            const pages = (d.outline && d.outline.pages ? d.outline.pages : []).slice(0, 80).map((pg) =>
+              `<div>第 ${pg.index} 页 · ${pg.chars ?? '—'} 字符${pg.preview ? ' · ' + esc(pg.preview) : ''}</div>`).join('') || '<span class="hint">无法读取页面（可能已加密）</span>';
+            const issuesHtml = (d.issues || []).length
+              ? '<ul class="warn-list">' + d.issues.map((i) => `<li>${i.severity === 'error' ? '✗' : '!'} ${esc(i.message)}</li>`).join('') + '</ul>'
+              : '<div class="status-ok">✓ 没有发现问题</div>';
+            return {
+              title: `${d.name} · ${d.valid ? 'PDF 可以正常打开' : 'PDF 无法正常打开'}`,
+              ok: d.valid,
+              stats: [{ label: '页数', value: String(d.pages ?? '—') }, { label: '加密', value: d.encrypted ? '是' : '否' },
+                { label: '总文字数', value: String(d.total_text_chars || 0) }, { label: '警告', value: String(d.warnings || 0) }, { label: '错误', value: String(d.errors || 0) }],
+              blocks: [
+                { title: '元数据', html: `<div class="mini-list">${meta}</div>` },
+                { title: '逐页文字长度', html: `<div class="mini-list">${pages}</div>` },
+                { title: '问题列表', html: issuesHtml },
+              ],
+              downloads: [],
+            };
+          });
+        }
+      } catch (err) {
+        toast('✗ ' + (err.message || err), 'error');
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 文件夹监控
+  // ------------------------------------------------------------------
+  const WATCH_PARAM_HINTS = {
+    excel_clean: '{"trim": true, "remove_empty": true, "dedupe_keys": ["记录编号"], "normalize_dates": true}',
+    excel_summary: '{"group_by": "部门", "metrics": "收入:sum,工时:avg"}',
+    word_replace: '{"find": "2025", "replace": "2026"}',
+    pdf_watermark: '{"text": "内部资料 · 仅供内部使用", "opacity": 0.15, "font_size": 48, "angle": 45}',
+    excel_to_chart_ppt: '{"chart_type": "column", "aggregate": "sum", "category_column": "月份", "value_columns": ["销售额", "订单数"], "theme": "slate"}',
+    workflow: '{"recipe": "/absolute/path/to/recipe.json"}',
+  };
+
+  function watchStatusBadge(status) {
+    if (status === 'ok') return '<span class="badge badge-green">ok 成功</span>';
+    if (status === 'error') return '<span class="badge badge-red">error 失败</span>';
+    if (status === 'skipped') return '<span class="badge badge-amber">skipped 跳过</span>';
+    return `<span class="badge">${esc(status || '')}</span>`;
+  }
+
+  function renderWatchEvents(res) {
+    const el = $('#watch-events');
+    if (!el) return;
+    const events = res.events || [];
+    const evHtml = events.length
+      ? '<div class="mini-list">' + events.map((ev) => `<span class="item"><span>${ev.status === 'ok' ? '✓' : ev.status === 'error' ? '✗' : '○'} ${esc(ev.filename)} · ${esc(ev.detail || '')}${ev.output ? ' → <code>' + esc(ev.output) + '</code>' : ''}${ev.quarantined ? ' （已隔离到 ' + esc(ev.quarantined) + '）' : ''}</span>${watchStatusBadge(ev.status)}</span>`).join('') + '</div>'
+      : '<div class="hint">本次扫描没有需要处理的新文件（已按指纹去重）</div>';
+    renderResult(el, {
+      title: `扫描完成：检查 ${res.scanned} 个文件，处理 ${res.processed} 个，失败 ${res.errors} 个，跳过 ${res.skipped} 个`,
+      stats: [
+        { label: '检查文件', value: String(res.scanned) }, { label: '已处理', value: String(res.processed) },
+        { label: '失败', value: String(res.errors) }, { label: '跳过', value: String(res.skipped) },
+        { label: '未变化', value: String(res.unchanged) },
+      ],
+      blocks: [{ title: '本次事件', html: evHtml }],
+      downloads: [],
+    });
+  }
+
+  function renderWatchRules(rules) {
+    const box = $('#watch-rules');
+    const count = $('#watch-rules-count');
+    if (count) count.textContent = String(rules.length);
+    if (!rules.length) {
+      box.innerHTML = '<div class="empty">还没有监控规则，点击右上角「一键载入示例监控」试试。</div>';
+      return;
+    }
+    box.innerHTML = rules.map((r) => {
+      const active = state.editingWatchId === r.id ? ' active' : '';
+      const params = JSON.stringify(r.action_params || {});
+      const off = r.enabled ? '' : ' <span class="badge">停用</span>';
+      return `<div class="wf-item${active}" data-watch-id="${esc(r.id)}">
+        <div class="wf-title"><span>${esc(r.name)}${off}</span>
+          <span class="preset-row">
+            <button class="btn btn-ghost btn-sm" type="button" data-watch-scan="${esc(r.id)}">扫描</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-watch-edit="${esc(r.id)}">编辑</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-watch-toggle="${esc(r.id)}">${r.enabled ? '停用' : '启用'}</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-watch-del="${esc(r.id)}">删除</button>
+          </span>
+        </div>
+        <div class="wf-desc">${esc(r.action)} · ${esc(r.file_glob)} · 每 ${esc(String(r.interval_sec))} 秒 · ${r.enabled ? '启用' : '停用'}</div>
+        <div class="wf-desc mono" style="word-break:break-all">${esc(r.watch_dir)} → ${esc(r.output_dir)}</div>
+        <div class="wf-desc mono" style="word-break:break-all">参数 ${esc(params)}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderWatchHistory(history) {
+    const tbody = $('#watch-history-table tbody');
+    if (!tbody) return;
+    if (!history || !history.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty">暂无处理记录</td></tr>';
+      return;
+    }
+    tbody.innerHTML = history.map((e) => {
+      const out = e.output ? `<div class="hint mono" style="word-break:break-all">${esc(e.output)}</div>` : '';
+      const err = e.detail ? `<div>${esc(e.detail)}</div>` : '';
+      const dur = e.duration_ms ? ` <span class="hint mono">${e.duration_ms}ms</span>` : '';
+      return `<tr>
+        <td class="mono">${esc(fmtTime(e.time))}</td>
+        <td>${esc(e.rule_name || '')}</td>
+        <td style="word-break:break-all">${esc(e.filename || '')}${e.size_human ? `<div class="hint mono">${esc(e.size_human)}</div>` : ''}</td>
+        <td>${watchStatusBadge(e.status)}${dur}</td>
+        <td>${err}${out}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderWatchStatus(st) {
+    const badge = $('#watch-status-badge');
+    const btn = $('#btn-watch-toggle');
+    if (!badge || !btn) return;
+    if (st.running) {
+      badge.textContent = '● 后台轮询运行中';
+      badge.className = 'badge badge-green';
+      btn.textContent = '停止后台轮询';
+    } else {
+      badge.textContent = '○ 未运行';
+      badge.className = 'badge badge-amber';
+      btn.textContent = '启动后台轮询';
+    }
+    $('#watch-last-scan').textContent = `规则 ${st.rules_total} 条（启用 ${st.rules_enabled} 条）` + (st.last_scan ? ` · 最近扫描 ${fmtTime(st.last_scan)}` : '') + (st.data_dir ? ` · 数据目录 ${st.data_dir}` : '');
+  }
+
+  async function loadWatch(silent = false) {
+    const rulesBox = $('#watch-rules');
+    if (!rulesBox) return;
+    try {
+      const data = await api('/api/watch');
+      state.watchData = data;
+      const sel = $('#watch-action');
+      if (sel && !sel.options.length) {
+        sel.innerHTML = (data.actions || []).map((a) => `<option value="${esc(a.value)}">${esc(a.label)}（${esc(a.value)}）</option>`).join('');
+        const ph = $('#watch-params');
+        if (ph && !ph.value) ph.placeholder = WATCH_PARAM_HINTS[sel.value] || '{}';
+      }
+      renderWatchRules(data.rules || []);
+      renderWatchHistory(data.history || []);
+      renderWatchStatus(data.status || {});
+    } catch (err) {
+      if (!silent) toast('✗ 加载监控数据失败：' + (err.message || err), 'error');
+    }
+  }
+
+  function resetWatchForm() {
+    state.editingWatchId = null;
+    $('#watch-name').value = '';
+    $('#watch-dir').value = '';
+    $('#watch-out').value = '';
+    $('#watch-archive').value = '';
+    $('#watch-error').value = '';
+    $('#watch-glob').value = '*.*';
+    $('#watch-interval').value = '5';
+    $('#watch-enabled').checked = true;
+    const sel = $('#watch-action');
+    if (sel && sel.options.length) sel.selectedIndex = 0;
+    $('#watch-params').value = '';
+    $('#watch-params').placeholder = WATCH_PARAM_HINTS[sel ? sel.value : ''] || '{}';
+    $('#watch-form-hint').textContent = '';
+    const saveBtn = $('#btn-watch-save');
+    if (saveBtn) saveBtn.textContent = '保存规则';
+    renderWatchRules(state.watchData ? state.watchData.rules || [] : []);
+  }
+
+  function fillWatchForm(rule) {
+    state.editingWatchId = rule.id;
+    $('#watch-name').value = rule.name || '';
+    $('#watch-dir').value = rule.watch_dir || '';
+    $('#watch-out').value = rule.output_dir || '';
+    $('#watch-archive').value = rule.archive_dir || '';
+    $('#watch-error').value = rule.error_dir || '';
+    $('#watch-glob').value = rule.file_glob || '*.*';
+    $('#watch-interval').value = String(rule.interval_sec || 5);
+    $('#watch-enabled').checked = !!rule.enabled;
+    $('#watch-action').value = rule.action;
+    $('#watch-params').value = JSON.stringify(rule.action_params || {}, null, 2);
+    $('#watch-form-hint').textContent = `正在编辑规则 ${rule.id}（保存将覆盖原规则）`;
+    $('#btn-watch-save').textContent = '保存修改';
+    renderWatchRules(state.watchData ? state.watchData.rules || [] : []);
+    $('#watch-name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  async function saveWatchRule() {
+    const btn = $('#btn-watch-save');
+    let params = {};
+    const raw = $('#watch-params').value.trim();
+    if (raw) {
+      try { params = JSON.parse(raw); } catch (err) {
+        toast('✗ 动作参数不是合法 JSON：' + err.message, 'error');
+        return;
+      }
+      if (params === null || typeof params !== 'object' || Array.isArray(params)) {
+        toast('✗ 动作参数必须是 JSON 对象', 'error');
+        return;
+      }
+    }
+    const body = {
+      name: $('#watch-name').value.trim(),
+      watch_dir: $('#watch-dir').value.trim(),
+      output_dir: $('#watch-out').value.trim(),
+      archive_dir: $('#watch-archive').value.trim() || null,
+      error_dir: $('#watch-error').value.trim() || null,
+      file_glob: $('#watch-glob').value.trim() || '*.*',
+      action: $('#watch-action').value,
+      action_params: params,
+      interval_sec: Number($('#watch-interval').value) || 5,
+      enabled: $('#watch-enabled').checked,
+    };
+    try {
+      await withBusy(btn, async () => {
+        if (state.editingWatchId) {
+          await api('/api/watch/rules/' + encodeURIComponent(state.editingWatchId), { method: 'PUT', json: body });
+          toast('✓ 已更新监控规则');
+        } else {
+          await api('/api/watch/rules', { method: 'POST', json: body });
+          toast('✓ 已添加监控规则');
+        }
+        resetWatchForm();
+        await loadWatch();
+      });
+    } catch (err) { toast('✗ ' + (err.message || err), 'error'); }
+  }
+
+  function setupWatch() {
+    if (!$('#watch-rules')) return;
+    $('#btn-watch-refresh').addEventListener('click', () => loadWatch());
+    $('#btn-watch-reset').addEventListener('click', resetWatchForm);
+    $('#btn-watch-save').addEventListener('click', saveWatchRule);
+    $('#watch-action').addEventListener('change', () => {
+      const ph = $('#watch-params');
+      if (!ph.value.trim()) ph.placeholder = WATCH_PARAM_HINTS[$('#watch-action').value] || '{}';
+    });
+    $('#btn-watch-preset').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      try {
+        await withBusy(btn, async () => {
+          await api('/api/watch/preset', { method: 'POST', json: {} });
+          toast('✓ 已载入示例监控规则并复制示例文件到演示收件箱');
+          await loadWatch();
+          const scanned = await api('/api/watch/scan', { method: 'POST', json: {} });
+          renderWatchEvents(scanned);
+          await loadWatch();
+          toast(`✓ 示例扫描完成：处理 ${scanned.processed} 个文件`);
+          refreshJobs();
+        });
+      } catch (err) { toast('✗ ' + (err.message || err), 'error'); }
+    });
+    $('#btn-watch-scan').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      try {
+        await withBusy(btn, async () => {
+          const res = await api('/api/watch/scan', { method: 'POST', json: {} });
+          renderWatchEvents(res);
+          await loadWatch(true);
+          toast(`扫描完成：处理 ${res.processed} 个，失败 ${res.errors} 个，跳过 ${res.skipped} 个`);
+          if (res.processed || res.errors) refreshJobs();
+        });
+      } catch (err) { toast('✗ ' + (err.message || err), 'error'); }
+    });
+    $('#btn-watch-toggle').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const running = state.watchData && state.watchData.status && state.watchData.status.running;
+      try {
+        await withBusy(btn, async () => {
+          await api(running ? '/api/watch/stop' : '/api/watch/start', { method: 'POST', json: {} });
+          toast(running ? '已停止后台轮询' : '✓ 已启动后台轮询（按每条规则的间隔自动扫描）');
+          await loadWatch(true);
+        });
+      } catch (err) { toast('✗ ' + (err.message || err), 'error'); }
+    });
+    $('#btn-watch-clear').addEventListener('click', async () => {
+      if (!confirm('确定清空已处理记录吗？（规则与去重指纹不受影响）')) return;
+      try {
+        await api('/api/watch/history', { method: 'DELETE' });
+        toast('已清空处理记录');
+        await loadWatch(true);
+      } catch (err) { toast('✗ ' + (err.message || err), 'error'); }
+    });
+    $('#watch-rules').addEventListener('click', async (e) => {
+      const scanBtn = e.target.closest('[data-watch-scan]');
+      const editBtn = e.target.closest('[data-watch-edit]');
+      const toggleBtn = e.target.closest('[data-watch-toggle]');
+      const delBtn = e.target.closest('[data-watch-del]');
+      try {
+        if (scanBtn) {
+          const id = scanBtn.dataset.watchScan;
+          await withBusy(scanBtn, async () => {
+            const res = await api('/api/watch/scan', { method: 'POST', json: { id } });
+            renderWatchEvents(res);
+            await loadWatch(true);
+            toast(`扫描完成：处理 ${res.processed} 个，失败 ${res.errors} 个`);
+            refreshJobs();
+          });
+        } else if (editBtn) {
+          const rule = ((state.watchData && state.watchData.rules) || []).find((r) => r.id === editBtn.dataset.watchEdit);
+          if (rule) fillWatchForm(rule);
+        } else if (toggleBtn) {
+          const id = toggleBtn.dataset.watchToggle;
+          const rule = ((state.watchData && state.watchData.rules) || []).find((r) => r.id === id);
+          if (!rule) return;
+          await api('/api/watch/rules/' + encodeURIComponent(id), { method: 'PUT', json: { enabled: !rule.enabled } });
+          toast(rule.enabled ? '已停用规则' : '已启用规则');
+          await loadWatch(true);
+        } else if (delBtn) {
+          const id = delBtn.dataset.watchDel;
+          if (!confirm('确定删除这条监控规则吗？')) return;
+          await api('/api/watch/rules/' + encodeURIComponent(id), { method: 'DELETE' });
+          toast('已删除规则');
+          if (state.editingWatchId === id) resetWatchForm();
+          await loadWatch(true);
+        }
+      } catch (err) { toast('✗ ' + (err.message || err), 'error'); }
+    });
+  }
+
+  // ------------------------------------------------------------------
   // 启动
   // ------------------------------------------------------------------
   async function init() {
@@ -1297,6 +1895,9 @@
     setupBlueprint();
     setupWorkflow();
     setupConvert();
+    setupChartPpt();
+    setupPdfTools();
+    setupWatch();
 
     $('#btn-generate-samples').addEventListener('click', async (e) => {
       try { await generateSamples(e.currentTarget); } catch (err) { toast('✗ ' + (err.message || err), 'error'); }

@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 from .textops import PLACEHOLDER_RE, count_placeholders, iter_docx_paragraphs, iter_pptx_paragraphs, placeholder_name
 from .util import ValidationError, human_size
 
-SUPPORTED = (".docx", ".xlsx", ".pptx")
+SUPPORTED = (".docx", ".xlsx", ".pptx", ".pdf")
 
 
 def detect_kind(path: "str | Path") -> str:
@@ -24,12 +24,14 @@ def detect_kind(path: "str | Path") -> str:
         return "xlsx"
     if suffix == ".pptx":
         return "pptx"
+    if suffix == ".pdf":
+        return "pdf"
     if suffix == ".csv":
         return "csv"
     if suffix == ".json":
         return "json"
     raise ValidationError(
-        f"不支持的文件类型：{suffix or '（无扩展名）'}（支持 .docx / .xlsx / .pptx）",
+        f"不支持的文件类型：{suffix or '（无扩展名）'}（支持 .docx / .xlsx / .pptx / .pdf）",
         code="unsupported_file_type",
     )
 
@@ -193,6 +195,19 @@ def inspect_file(path: "str | Path", strict: bool = False) -> Dict[str, Any]:
         stats = {"rows": info["rows"], "columns": info["cols"], "header": info["header"]}
         outline = {"kind": "csv", "columns": info["header"]}
         counts = info["placeholder_counts"]
+    elif kind == "pdf":
+        from .pdf_tools import inspect_pdf
+
+        pi = inspect_pdf(p)
+        return {
+            "file": str(p.resolve()), "name": p.name, "kind": "pdf",
+            "size_bytes": size, "size_human": human_size(size),
+            "valid": pi["valid"],
+            "strict_failed": bool(strict and (pi["errors"] or pi["warnings"])),
+            "stats": pi["stats"], "outline": pi["outline"],
+            "placeholders": {"names": [], "counts": {}, "total": 0, "locations": []},
+            "issues": pi["issues"], "warnings": pi["warnings"], "errors": pi["errors"],
+        }
     else:
         # 1) 基础可打开性校验（来自 officekit）
         base_issues = ok_core.validate_document(p)

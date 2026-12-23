@@ -66,7 +66,7 @@ if os.path.isfile(_placeholder):
 
 # 让打包后的 doctor 也能读到依赖库版本号（importlib.metadata）
 try:
-    from PyInstaller.utils.hooks import copy_metadata
+    from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
     for _dist in (
         "python-docx",
@@ -83,9 +83,20 @@ try:
         "itsdangerous",
         "click",
         "blinker",
+        "pypdf",
+        "reportlab",
+        "pdfplumber",
+        "pdfminer.six",
+        "cryptography",
     ):
         try:
             datas += copy_metadata(_dist)
+        except Exception:
+            pass
+    # PDF 工具箱需要的数据文件（pdfminer 的 CMap、reportlab 的 CID 字体数据）
+    for _pkg in ("pdfminer", "reportlab"):
+        try:
+            datas += collect_data_files(_pkg)
         except Exception:
             pass
 except Exception:
@@ -103,10 +114,13 @@ hiddenimports = [
     "engine.excel_tools",
     "engine.inspect",
     "engine.jobs",
+    "engine.pdf_tools",
+    "engine.chart_ppt",
     "engine.ppt_tools",
     "engine.samples",
     "engine.textops",
     "engine.util",
+    "engine.watcher",
     "engine.word_tools",
     "engine.workflow",
     "officekit",
@@ -135,6 +149,37 @@ hiddenimports = [
     "PIL.Image",
     "PIL.ImageDraw",
     "PIL.ImageFont",
+    # PDF 工具箱（v1.1）
+    "pypdf",
+    "pypdf._crypt_providers",
+    "pypdf._crypt_providers._cryptography",
+    "reportlab",
+    "reportlab.pdfgen",
+    "reportlab.pdfgen.canvas",
+    "reportlab.pdfbase",
+    "reportlab.pdfbase.ttfonts",
+    "reportlab.pdfbase.cidfonts",
+    "reportlab.pdfbase.pdfmetrics",
+    "reportlab.platypus",
+    "reportlab.lib",
+    "reportlab.lib.colors",
+    "reportlab.lib.styles",
+    "reportlab.lib.pagesizes",
+    "reportlab.lib.units",
+    "pdfplumber",
+    "pdfminer",
+    "pdfminer.high_level",
+    "pdfminer.pdfpage",
+    "pdfminer.pdfinterp",
+    "pdfminer.layout",
+    "pdfminer.converter",
+    "pdfminer.cmapdb",
+    "cryptography",
+    "cryptography.hazmat",
+    "cryptography.hazmat.bindings._rust",
+    "cryptography.hazmat.primitives.ciphers",
+    "cryptography.hazmat.primitives.padding",
+    "cryptography.hazmat.primitives.hashes",
 ]
 
 excludes = [

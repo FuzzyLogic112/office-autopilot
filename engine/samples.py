@@ -28,6 +28,8 @@ SAMPLE_DESCRIPTIONS: Dict[str, Dict[str, str]] = {
     "培训通知_2025版.docx": {"kind": "docx", "desc": "含多处「2025」字样的通知文档", "use": "Word 批量替换 / 合并"},
     "演示蓝图.json": {"kind": "json", "desc": "7 页中文经营汇报蓝图（cover/kpi/bullets/table/section/closing）", "use": "PPT 蓝图生成"},
     "示例工作流.json": {"kind": "json", "desc": "可直接运行的 6 步自动化流水线配方", "use": "批处理工作流"},
+    "示例合同.pdf": {"kind": "pdf", "desc": "3 页中文技术服务合同（含费用明细表格，可直接测试 PDF 合并 / 拆分 / 水印 / 加密 / 提取）", "use": "PDF 工具箱 / 文件夹监控"},
+    "月度销售数据.xlsx": {"kind": "xlsx", "desc": "6 个月 × 3 个区域的销售数据（销售额 / 订单数 / 成本，可直接生成图表 PPT）", "use": "Excel → 图表 PPT / 文件夹监控"},
 }
 
 
@@ -514,6 +516,187 @@ def default_blueprint() -> Dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# 示例数据：月度销售数据（Excel → 图表 PPT / 文件夹监控）
+# ---------------------------------------------------------------------------
+MONTHLY_SALES_HEADERS = ["月份", "区域", "产品线", "销售额", "订单数", "成本"]
+MONTHLY_SALES_ROWS = [
+    ("1月", "华东", "云平台", 128.5, 320, 54.2),
+    ("1月", "华南", "数据服务", 86.0, 214, 39.8),
+    ("1月", "华北", "智能硬件", 64.5, 158, 41.6),
+    ("2月", "华东", "云平台", 116.0, 298, 49.3),
+    ("2月", "华南", "数据服务", 92.4, 226, 42.1),
+    ("2月", "华北", "智能硬件", 58.8, 142, 37.9),
+    ("3月", "华东", "云平台", 142.3, 356, 59.4),
+    ("3月", "华南", "数据服务", 101.6, 248, 46.5),
+    ("3月", "华北", "智能硬件", 71.2, 171, 45.0),
+    ("4月", "华东", "云平台", 150.8, 372, 62.1),
+    ("4月", "华南", "数据服务", 98.2, 239, 44.8),
+    ("4月", "华北", "智能硬件", 69.5, 166, 43.7),
+    ("5月", "华东", "云平台", 158.6, 389, 65.0),
+    ("5月", "华南", "数据服务", 110.3, 265, 50.2),
+    ("5月", "华北", "智能硬件", 76.4, 182, 47.8),
+    ("6月", "华东", "云平台", 171.2, 415, 69.3),
+    ("6月", "华南", "数据服务", 118.9, 281, 53.6),
+    ("6月", "华北", "智能硬件", 82.0, 195, 51.1),
+]
+
+
+def make_monthly_sales_xlsx(path: Path) -> None:
+    from openpyxl.styles import PatternFill
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "月度销售"
+    for c, h in enumerate(MONTHLY_SALES_HEADERS, 1):
+        ws.cell(row=1, column=c, value=h)
+    _style_header(ws, 1, len(MONTHLY_SALES_HEADERS))
+    for r, row in enumerate(MONTHLY_SALES_ROWS, 2):
+        for c, v in enumerate(row, 1):
+            cell = ws.cell(row=r, column=c, value=v)
+            cell.font = BODY_FONT
+            cell.border = CELL_BORDER
+            if c in (4, 6):
+                cell.number_format = "#,##0.0"
+            elif c == 5:
+                cell.number_format = "#,##0"
+            if r % 2 == 1:
+                cell.fill = PatternFill("solid", fgColor="F5F7F5")
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:F{1 + len(MONTHLY_SALES_ROWS)}"
+    _autofit(ws, skip_rows=(1,))
+    wb.save(str(path))
+
+
+# ---------------------------------------------------------------------------
+# 示例数据：中文技术服务合同 PDF（含可提取表格，供 PDF 工具箱一键体验）
+# ---------------------------------------------------------------------------
+def make_contract_pdf(path: Path) -> None:
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    from .pdf_tools import register_watermark_font
+
+    font_name = register_watermark_font()["name"]
+    title_style = ParagraphStyle("t", fontName=font_name, fontSize=20, leading=28,
+                                 alignment=TA_CENTER, textColor=colors.HexColor("#1B4332"))
+    sub_style = ParagraphStyle("sub", fontName=font_name, fontSize=10.5, leading=16,
+                               alignment=TA_CENTER, textColor=colors.HexColor("#6B6A63"))
+    h_style = ParagraphStyle("h", fontName=font_name, fontSize=12.5, leading=20,
+                             alignment=TA_LEFT, textColor=colors.HexColor("#1B4332"))
+    body = ParagraphStyle("b", fontName=font_name, fontSize=10.5, leading=17.5,
+                          alignment=TA_LEFT, textColor=colors.HexColor("#1F2421"))
+    small = ParagraphStyle("s", fontName=font_name, fontSize=9.5, leading=15,
+                           alignment=TA_LEFT, textColor=colors.HexColor("#6B6A63"))
+
+    def _table(data, widths, header=True, right_cols=()):
+        rows = [[Paragraph(str(c), ParagraphStyle("c", fontName=font_name, fontSize=10, leading=14.5,
+                                                   textColor=colors.white if (header and ri == 0) else colors.HexColor("#1F2421")))
+                 for c in row] for ri, row in enumerate(data)]
+        tb = Table(rows, colWidths=widths, hAlign="LEFT")
+        style = [
+            ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#B9B4A7")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F5F7F5")]),
+        ]
+        if header:
+            style.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B4332")))
+        tb.setStyle(TableStyle(style))
+        return tb
+
+    content_w = A4[0] - 2 * 56
+    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=56, rightMargin=56,
+                            topMargin=60, bottomMargin=56,
+                            title="技术服务合同", author="OfficeAutoPilot 示例",
+                            subject="中文技术服务合同示例（含费用明细表）")
+    story: List[Any] = []
+    # ---- 第 1 页：封面与双方信息 ----
+    story.append(Spacer(1, 30 * mm))
+    story.append(Paragraph("技术服务合同", title_style))
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("合同编号：HT-2026-0128　　签订地点：上海市浦东新区", sub_style))
+    story.append(Spacer(1, 14 * mm))
+    parties = [
+        ["甲方（委托方）", "星辰科技有限公司"],
+        ["统一社会信用代码", "91310115MA1H8K2X7Q"],
+        ["地址", "上海市浦东新区张江路 88 号 12 层"],
+        ["法定代表人", "林晓彤"],
+        ["乙方（服务方）", "云帆数据服务有限公司"],
+        ["统一社会信用代码", "91310112MA1G5T9L2W"],
+        ["地址", "上海市闵行区申长路 168 号 6 层"],
+        ["法定代表人", "陈志远"],
+    ]
+    story.append(_table(parties, [content_w * 0.32, content_w * 0.68], header=True))
+    story.append(Spacer(1, 10 * mm))
+    story.append(Paragraph(
+        "鉴于甲方拟升级企业数据中台并建设自动化报表体系，乙方具备相应的技术能力与服务经验，"
+        "双方本着平等自愿、诚实信用的原则，经友好协商，就甲方委托乙方提供技术服务事宜达成如下协议，以资共同遵守。", body))
+    story.append(PageBreak())
+    # ---- 第 2 页：服务条款 ----
+    story.append(Paragraph("第一条　服务内容", h_style))
+    story.append(Paragraph(
+        "1.1 乙方为甲方提供企业数据中台（二期）的方案设计、系统开发、部署上线与数据迁移服务。\n"
+        "1.2 乙方负责完成月度经营报表自动化流程建设，覆盖财务、销售、运营三个业务域。\n"
+        "1.3 乙方应在项目实施过程中提供必要的技术文档、操作手册与培训材料。", body))
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("第二条　服务期限", h_style))
+    story.append(Paragraph(
+        "2.1 本项目的服务期限为 2026 年 2 月 1 日至 2026 年 6 月 30 日，共计 5 个月。\n"
+        "2.2 如因甲方原因导致项目延期，双方应另行签署书面补充协议确认顺延期限。", body))
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("第三条　双方权利与义务", h_style))
+    story.append(Paragraph(
+        "3.1 甲方应按约定提供项目所需的业务资料、测试环境与对接人员，并按时组织阶段验收。\n"
+        "3.2 乙方应按项目计划保质保量完成服务内容，并指派项目经理陈志远全程负责沟通协调。\n"
+        "3.3 任何一方变更项目联系人，应提前三个工作日书面通知对方。", body))
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("第四条　保密条款", h_style))
+    story.append(Paragraph(
+        "4.1 双方对在履行本合同过程中知悉的对方商业秘密、技术资料及客户信息负有保密义务。\n"
+        "4.2 保密义务不因本合同的终止或解除而失效，保密期限为合同终止后三年。", body))
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("第五条　违约责任", h_style))
+    story.append(Paragraph(
+        "5.1 任一方违反本合同约定，应在收到对方书面通知后十个工作日内完成整改。\n"
+        "5.2 因违约给对方造成直接经济损失的，违约方应承担相应的赔偿责任。", body))
+    story.append(PageBreak())
+    # ---- 第 3 页：费用明细表 + 签署 ----
+    story.append(Paragraph("第六条　服务费用及支付方式", h_style))
+    story.append(Paragraph(
+        "6.1 本合同服务费用总额为人民币 68,000 元（含税），分两期支付：合同签订后 10 个工作日内支付 40%，"
+        "项目验收合格后 15 个工作日内支付剩余 60%。\n"
+        "6.2 乙方应在收到款项后 5 个工作日内向甲方开具等额增值税专用发票。", body))
+    story.append(Spacer(1, 5 * mm))
+    story.append(Paragraph("附表：费用明细", h_style))
+    story.append(Spacer(1, 2 * mm))
+    fee_rows = [
+        ["项目", "数量", "单价（元）", "金额（元）"],
+        ["需求调研与方案设计", "1", "12,000", "12,000"],
+        ["系统开发与部署实施", "1", "44,000", "44,000"],
+        ["数据迁移与接口联调", "1", "8,000", "8,000"],
+        ["培训与售后支持", "1", "4,000", "4,000"],
+        ["合计", "—", "—", "68,000"],
+    ]
+    story.append(_table(fee_rows, [content_w * 0.40, content_w * 0.12, content_w * 0.24, content_w * 0.24]))
+    story.append(Spacer(1, 16 * mm))
+    story.append(Paragraph("甲方（盖章）：星辰科技有限公司　　　　乙方（盖章）：云帆数据服务有限公司", body))
+    story.append(Spacer(1, 6 * mm))
+    story.append(Paragraph("授权代表签字：__________________　　　　　　授权代表签字：__________________", body))
+    story.append(Spacer(1, 5 * mm))
+    story.append(Paragraph("签订日期：2026 年 1 月 28 日", body))
+    story.append(Spacer(1, 10 * mm))
+    story.append(Paragraph("本示例文件由 OfficeAutoPilot 本地生成，仅用于演示 PDF 工具功能。", small))
+    doc.build(story)
+
+
 def make_all_samples(out_dir: "str | Path") -> Dict[str, Any]:
     """生成全部示例文件到 out_dir。可重复运行（会覆盖旧示例）。"""
     out = Path(out_dir)
@@ -542,6 +725,8 @@ def make_all_samples(out_dir: "str | Path") -> Dict[str, Any]:
     ])
     write_json(out / "演示蓝图.json", default_blueprint())
     write_json(out / "示例工作流.json", default_workflow_recipe())
+    make_contract_pdf(out / "示例合同.pdf")
+    make_monthly_sales_xlsx(out / "月度销售数据.xlsx")
 
     files: List[Dict[str, Any]] = []
     for name, meta in SAMPLE_DESCRIPTIONS.items():

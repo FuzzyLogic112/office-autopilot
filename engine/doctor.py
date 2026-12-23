@@ -21,6 +21,9 @@ REQUIRED_PACKAGES = [
     ("Flask", "flask", "Flask", True, "本地 Web 工作台服务"),
     ("docxcompose", "docxcompose", "docxcompose", False, "Word 合并（缺失时退回基础合并）"),
     ("Pillow", "PIL", "pillow", False, "生成示例 Logo 图片"),
+    ("pypdf", "pypdf", "pypdf", True, "PDF 合并 / 拆分 / 加密解密"),
+    ("reportlab", "reportlab", "reportlab", True, "PDF 中文水印叠加层生成"),
+    ("pdfplumber", "pdfplumber", "pdfplumber", True, "PDF 逐页文字与表格提取"),
 ]
 
 
@@ -48,6 +51,12 @@ def doctor_report() -> Dict[str, Any]:
     required_ok = all(p["installed"] for p in packages if p["required"])
     optional_missing = [p["name"] for p in packages if not p["required"] and not p["installed"]]
     lo = get_libreoffice_status()
+    try:
+        from .pdf_tools import cjk_font_status
+
+        pdf_font = cjk_font_status()
+    except Exception as exc:  # noqa: BLE001
+        pdf_font = {"name": None, "embedded": False, "path": None, "warning": str(exc)}
 
     return {
         "app": APP_NAME,
@@ -67,9 +76,14 @@ def doctor_report() -> Dict[str, Any]:
         "all_required_ok": required_ok,
         "optional_missing": optional_missing,
         "libreoffice": lo,
+        "pdf": {
+            "watermark_font": pdf_font,
+            "cjk_embedded": bool(pdf_font.get("embedded")),
+            "note": "PDF 工具箱无需 LibreOffice；中文水印优先嵌入系统 CJK 字体，找不到时退回内置 CID 字体。",
+        },
         "zero_ai": True,
         "offline": True,
-        "zero_ai_statement": "本程序 100% 本地运行：不调用任何 AI / LLM 接口，不上传任何文件，不加载任何外部 CDN 资源。所有填充、替换、合并、拆分、清洗、汇总与蓝图排版均由确定性规则完成。",
+        "zero_ai_statement": "本程序 100% 本地运行：不调用任何 AI / LLM 接口，不上传任何文件，不加载任何外部 CDN 资源。所有填充、替换、合并、拆分、清洗、汇总、PDF 处理、图表与蓝图排版均由确定性规则完成。",
     }
 
 
@@ -96,6 +110,14 @@ def doctor_text(report: Dict[str, Any] | None = None) -> str:
     else:
         lines.append("LibreOffice  ✗ 未安装（PDF 转换不可用；其余功能正常）")
     lines.append(f"  {lo['note']}")
+    lines.append("-" * 56)
+    pf = (r.get("pdf") or {}).get("watermark_font") or {}
+    if pf.get("embedded"):
+        lines.append(f"PDF 中文水印  ✓ 嵌入系统字体  {pf.get('path')}")
+    elif pf.get("name"):
+        lines.append(f"PDF 中文水印  ○ 内置 CID 字体 {pf['name']}（不嵌入字形，可设置 OAP_CJK_FONT 指定 .ttf/.ttc）")
+    else:
+        lines.append(f"PDF 中文水印  ✗ 字体初始化失败：{pf.get('warning')}")
     lines.append("-" * 56)
     lines.append("零 AI / 离线：✓ " + r["zero_ai_statement"])
     lines.append("=" * 56)

@@ -18,6 +18,9 @@
        OfficeAutoPilot excel merge -i a.xlsx b.xlsx -o 合并.xlsx
        OfficeAutoPilot word replace -i a.docx --find 2025 --replace 2026
        OfficeAutoPilot ppt blueprint 蓝图.json -o deck.pptx
+       OfficeAutoPilot ppt from-excel 数据.xlsx -o chart.pptx
+       OfficeAutoPilot pdf merge -i a.pdf b.pdf -o merged.pdf
+       OfficeAutoPilot watch list --json
        OfficeAutoPilot workflow run 配方.json --base-dir sample_data
        OfficeAutoPilot make-samples --out 示例目录
        OfficeAutoPilot convert-pdf -i a.docx -o pdf/
@@ -46,6 +49,8 @@ CLI_COMMANDS = {
     "excel",
     "word",
     "ppt",
+    "pdf",
+    "watch",
     "convert-pdf",
     "workflow",
     "doctor",

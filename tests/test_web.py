@@ -53,7 +53,7 @@ def test_ui_design_system_switcher_assets(app_env):
     for style in ("editorial", "hardware", "aurora"):
         assert f'data-style-option="{style}"' in html
     assert 'data-theme-option="light"' in html and 'data-theme-option="dark"' in html
-    assert html.count('class="subtab-thumb"') == 3  # Excel / Word / PPT 子标签滑动指示器
+    assert html.count('class="subtab-thumb"') == 4  # Excel / Word / PPT / PDF 子标签滑动指示器
     assert 'class="cta-arrow"' in html
 
     css = c.get("/static/styles.css").get_data(as_text=True)
@@ -102,14 +102,14 @@ def test_samples_generate_and_download(app_env):
     g = c.post("/api/samples/generate").get_json()
     assert g["ok"] is True
     data = g["data"]
-    assert data["count"] == 11 and data["job_id"]
+    assert data["count"] == 13 and data["job_id"]
     assert data["downloads_dir"] == str(app_env["downloads"])
     assert (app_env["downloads"] / "员工名单.xlsx").exists()
     assert (app_env["downloads"] / "录用通知书模板.docx").exists()
-    assert len(list(app_env["downloads"].glob("*"))) == 11
+    assert len(list(app_env["downloads"].glob("*"))) == 13
 
     g2 = c.get("/api/samples").get_json()["data"]
-    assert g2["job_id"] == data["job_id"] and g2["count"] == 11
+    assert g2["job_id"] == data["job_id"] and g2["count"] == 13
     d = c.get("/api/sample-download/员工名单.xlsx")
     assert d.status_code == 200 and len(d.data) > 1000
     assert c.get("/api/sample-download/..%2Fsecret.txt").status_code in (400, 404)

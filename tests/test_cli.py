@@ -30,7 +30,7 @@ def test_cli_doctor_and_version(capsys):
 def test_cli_make_samples(capsys, tmp_path):
     out = tmp_path / "s"
     code, payload = run_json(capsys, ["make-samples", "--out", str(out), "--json"])
-    assert code == 0 and payload["data"]["count"] == 11
+    assert code == 0 and payload["data"]["count"] == 13
     assert (out / "员工名单.xlsx").exists()
 
 

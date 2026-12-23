@@ -118,19 +118,20 @@ def test_make_samples_all_files():
 
     d = Path(tempfile.mkdtemp(prefix="oap_samples_test_"))
     res = make_all_samples(d)
-    assert res["count"] == 11
+    assert res["count"] == 13
     names = {f["name"] for f in res["files"]}
     assert names == set(SAMPLE_DESCRIPTIONS.keys())
     for name in ["员工名单.xlsx", "录用通知书模板.docx", "季度汇报模板.pptx", "季度数据.xlsx",
                  "多部门月报_A.xlsx", "多部门月报_B.xlsx", "客户回款_C.csv",
-                 "员工手册_2025版.docx", "培训通知_2025版.docx", "演示蓝图.json", "示例工作流.json"]:
+                 "员工手册_2025版.docx", "培训通知_2025版.docx", "演示蓝图.json", "示例工作流.json",
+                 "示例合同.pdf", "月度销售数据.xlsx"]:
         p = d / name
         assert p.exists() and p.stat().st_size > 100
     assert default_blueprint()["slides"][0]["type"] == "cover"
     assert len(default_workflow_recipe()["steps"]) == 6
     # 可重复运行
     res2 = make_all_samples(d)
-    assert res2["count"] == 11
+    assert res2["count"] == 13
 
 
 def test_jobs_log(tmp_path):

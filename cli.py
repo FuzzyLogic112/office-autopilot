@@ -229,6 +229,148 @@ def cmd_ppt(args) -> int:
         _out(res, args.json, lambda r: print(
             f"✓ 已按蓝图生成 {r['slides']} 页 PPT → {r['out']}\n  主题：{r['theme']}（{r['theme_label']}）；"
             f"版式：{', '.join(r['types'])}" + "".join(f"\n  ! {w}" for w in r.get("warnings", []))))
+    elif args.ppt_cmd == "from-excel":
+        from engine import chart_ppt as cp
+
+        agg = args.aggregate if args.aggregate not in ("", "none") else None
+        res = cp.generate_chart_ppt(
+            args.input, args.output, sheet=args.sheet,
+            category_column=args.category, value_columns=args.values,
+            chart_type=args.chart_type, aggregate=agg,
+            title=args.title, subtitle=args.subtitle, theme=args.theme,
+        )
+        def human(r):
+            print(f"✓ 已生成带原生可编辑图表的 PPT → {r['out']}")
+            print(f"  页数：{r['slides']} 页 · {r['chart_type_label']} · 主题 {r['theme']}（{r['theme_label']}）")
+            print(f"  类别列：{r['category_column']}；数值列：{'、'.join(r['value_columns'])}；口径：{r['aggregate_label']}")
+            st = r["stats"]
+            print(f"  指标：合计 {st['total']}，平均 {st['avg']}，最高 {st['max']['category']}（{st['max']['value']}），"
+                  f"最低 {st['min']['category']}（{st['min']['value']}），共 {st['count']} 个类别")
+            for w in r.get("warnings", []):
+                print(f"  ! {w}")
+        _out(res, args.json, human)
+    return 0
+
+
+def cmd_pdf(args) -> int:
+    from engine import pdf_tools as pdft
+
+    if args.pdf_cmd == "merge":
+        res = pdft.pdf_merge(args.inputs, args.output, password=args.password)
+        _out(res, args.json, lambda r: print(
+            f"✓ 已合并 {r['merged']} 个 PDF → {r['out']}（共 {r['pages']} 页，{r['size_human']}）\n" +
+            "\n".join(f"  · {f['file']}（{f['pages']} 页）" for f in r["files"])))
+    elif args.pdf_cmd == "split":
+        res = pdft.pdf_split(args.input, args.out_dir, mode=args.mode,
+                             ranges=args.ranges, chunk_size=args.chunk_size,
+                             password=args.password)
+        _out(res, args.json, lambda r: print(
+            f"✓ 已将 {r['total_pages']} 页按 {r['mode']} 拆分为 {r['count']} 个文件 → {r['out']}\n" +
+            "\n".join(f"  · {f['name']}（{f['pages']} 页）" for f in r["files"][:20]) +
+            ("\n  …" if r["count"] > 20 else "")))
+    elif args.pdf_cmd == "watermark":
+        res = pdft.pdf_watermark(args.input, args.output, args.text,
+                                 font_size=args.font_size, opacity=args.opacity,
+                                 angle=args.angle, color=args.color, password=args.password)
+        _out(res, args.json, lambda r: print(
+            f"✓ 已为 {r['pages']} 页添加水印「{r['text']}」→ {r['out']}\n"
+            f"  字体：{r['font']['name']}（{'已嵌入系统字体 ' + str(r['font_path']) if r['font_embedded'] else '内置 CID 字体（未嵌入）'}）" +
+            "".join(f"\n  ! {w}" for w in r.get("warnings", []))))
+    elif args.pdf_cmd == "encrypt":
+        res = pdft.pdf_encrypt(args.input, args.output, args.password,
+                               owner_password=args.owner_password, algorithm=args.algorithm)
+        _out(res, args.json, lambda r: print(
+            f"✓ 已加密 {r['pages']} 页 → {r['out']}（{r['algorithm']}，需密码打开）"))
+    elif args.pdf_cmd == "decrypt":
+        res = pdft.pdf_decrypt(args.input, args.output, args.password or "")
+        _out(res, args.json, lambda r: print(
+            f"✓ 已解除密码保护 → {r['out']}（{r['pages']} 页）" +
+            "".join(f"\n  ! {w}" for w in r.get("warnings", []))))
+    elif args.pdf_cmd == "extract":
+        if not any((args.txt, args.md, args.tables)):
+            raise ValidationError("请至少指定 --txt / --md / --tables 之一", code="missing_output")
+        res: Dict[str, Any] = {"texts": [], "tables": None, "warnings": []}
+        for fmt, target in (("txt", args.txt), ("md", args.md)):
+            if target:
+                t = pdft.pdf_extract_text(args.input, target, fmt=fmt, password=args.password)
+                res["texts"].append(t)
+                res["warnings"].extend(t.get("warnings", []))
+        if args.tables:
+            tb = pdft.pdf_extract_tables(args.input, args.tables, mode=args.table_mode, password=args.password)
+            res["tables"] = tb
+            res["warnings"].extend(tb.get("warnings", []))
+        res["warnings"] = sorted(set(res["warnings"]))
+
+        def human(r):
+            print("✓ PDF 提取完成")
+            for t in r["texts"]:
+                print(f"  文字（{t['format']}）：{t['out']} —— {t['pages']} 页，共 {t['total_chars']} 字符")
+            tb = r["tables"]
+            if tb:
+                print(f"  表格：{tb['out']} —— 识别到 {tb['tables']} 张表格（{tb['mode']}）")
+            for w in r["warnings"]:
+                print(f"  ! {w}")
+        _out(res, args.json, human)
+    return 0
+
+
+def cmd_watch(args) -> int:
+    import os
+
+    from engine.watcher import WatchManager
+
+    data_dir = args.data_dir or os.environ.get("OAP_DATA_DIR") or str(ROOT / "data")
+    mgr = WatchManager(data_dir)
+    if args.watch_cmd == "add":
+        params = _loads_json(args.params, "--params") if args.params else {}
+        if not isinstance(params, dict):
+            raise ValidationError("--params 需要 JSON 对象，例如 '{\"text\":\"内部资料\"}'", code="invalid_action_params")
+        rule = mgr.add_rule({
+            "name": args.name or "", "watch_dir": args.watch_dir, "output_dir": args.output_dir,
+            "archive_dir": args.archive_dir, "error_dir": args.error_dir,
+            "file_glob": args.glob, "action": args.action, "action_params": params,
+            "interval_sec": args.interval, "enabled": not args.disabled,
+        })
+        _out(rule, args.json, lambda r: print(
+            f"✓ 已添加监控规则：{r['name']}（{r['id']}）\n"
+            f"  监控目录：{r['watch_dir']}\n  输出目录：{r['output_dir']}\n"
+            f"  匹配：{r['file_glob']} · 动作：{r['action']} · 间隔：{r['interval_sec']}s · {'启用' if r['enabled'] else '停用'}"))
+    elif args.watch_cmd == "list":
+        res = {"rules": mgr.list_rules(), "status": mgr.status(),
+               "history": mgr.history(limit=args.history)}
+        def human(r):
+            print(f"监控规则：{len(r['rules'])} 条（后台轮询：{'运行中' if r['status']['running'] else '未运行'}）")
+            for rule in r["rules"]:
+                print(f"  · [{rule['id']}] {rule['name']} —— {rule['action']} | {rule['file_glob']} | "
+                      f"{rule['watch_dir']} → {rule['output_dir']} | {rule['interval_sec']}s | {'启用' if rule['enabled'] else '停用'}")
+            if r["history"]:
+                print(f"最近事件（{len(r['history'])} 条）：")
+                for e in r["history"][:10]:
+                    mark = {"ok": "✓", "error": "✗", "skipped": "○"}.get(e["status"], "·")
+                    print(f"  {mark} {e['time']}  {e['filename']}  {e['status']}  {e.get('detail') or ''}")
+        _out(res, args.json, human)
+    elif args.watch_cmd == "remove":
+        res = mgr.remove_rule(args.id)
+        _out(res, args.json, lambda r: print(f"✓ 已删除监控规则：{r['deleted']}"))
+    elif args.watch_cmd == "scan":
+        res = mgr.scan_once(args.id or None)
+        def human(r):
+            print(f"✓ 扫描完成：检查 {r['scanned']} 个文件，处理 {r['processed']} 个，失败 {r['errors']} 个，"
+                  f"跳过 {r['skipped']} 个，未变化 {r['unchanged']} 个")
+            for e in r["events"]:
+                mark = {"ok": "✓", "error": "✗", "skipped": "○"}.get(e["status"], "·")
+                print(f"  {mark} {e['filename']}：{e.get('detail') or ''}" +
+                      (f" → {e['output']}" if e.get("output") else ""))
+        _out(res, args.json, human)
+    elif args.watch_cmd == "run":
+        res = mgr.run_forever(args.id or None, max_seconds=args.max_seconds)
+        def human(r):
+            print(f"✓ 监控轮询结束：处理 {r['processed']} 个，失败 {r['errors']} 个，跳过 {r['skipped']} 个")
+            for e in r["events"]:
+                mark = {"ok": "✓", "error": "✗", "skipped": "○"}.get(e["status"], "·")
+                print(f"  {mark} {e['filename']}：{e.get('detail') or ''}" +
+                      (f" → {e['output']}" if e.get("output") else ""))
+        _out(res, args.json, human)
     return 0
 
 
@@ -423,7 +565,103 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-o", "--output", required=True)
     s.add_argument("--theme", choices=["slate", "warm", "mono"], help="主题（默认取蓝图里的 theme 或 slate）")
     s.add_argument("--json", action="store_true")
+    s = psub.add_parser("from-excel", help="Excel / CSV → 带原生可编辑图表的 PPT（5 页）")
+    s.add_argument("-i", "--input", required=True, help=".xlsx / .csv 文件路径")
+    s.add_argument("-o", "--output", required=True, help="输出 .pptx 路径")
+    s.add_argument("--sheet", help="工作表名（默认第一个）")
+    s.add_argument("--category", help="类别列（默认自动推断）")
+    s.add_argument("--values", help="数值列（逗号分隔，默认自动推断数值列）")
+    s.add_argument("--chart-type", dest="chart_type", choices=["column", "bar", "line", "pie"], default="column")
+    s.add_argument("--aggregate", choices=["sum", "avg", "count", "none"], default="none", help="按类别聚合（默认不聚合）")
+    s.add_argument("--title", help="演示文稿主标题")
+    s.add_argument("--subtitle", help="演示文稿副标题")
+    s.add_argument("--theme", choices=["slate", "warm", "mono"], default="slate")
+    s.add_argument("--json", action="store_true")
     pp.set_defaults(func=cmd_ppt, ppt_cmd=None)
+
+    # pdf
+    dp = sub.add_parser("pdf", help="PDF 工具箱：合并 / 拆分抽页 / 水印 / 加密解密 / 提取文字表格（无需 LibreOffice）")
+    dsub = dp.add_subparsers(dest="pdf_cmd", metavar="<子命令>")
+    s = dsub.add_parser("merge", help="按顺序合并多个 PDF")
+    s.add_argument("-i", "--inputs", nargs="+", required=True)
+    s.add_argument("-o", "--output", required=True)
+    s.add_argument("--password", help="已加密 PDF 的打开密码")
+    s.add_argument("--json", action="store_true")
+    s = dsub.add_parser("split", help="拆分抽页：每页一个 / 自定义页码范围 / 每 N 页一组")
+    s.add_argument("-i", "--input", required=True)
+    s.add_argument("-o", "--out-dir", required=True)
+    s.add_argument("--mode", choices=["single", "ranges", "chunks"], default="single")
+    s.add_argument("--ranges", help="页码范围，如 '1-3,5,8-10'")
+    s.add_argument("--chunk-size", dest="chunk_size", type=int, help="每 N 页一组（chunks 模式）")
+    s.add_argument("--password")
+    s.add_argument("--json", action="store_true")
+    s = dsub.add_parser("watermark", help="添加对角半透明文字水印（支持中文）")
+    s.add_argument("-i", "--input", required=True)
+    s.add_argument("-o", "--output", required=True)
+    s.add_argument("--text", required=True, help="水印文字（中 / 英文）")
+    s.add_argument("--font-size", dest="font_size", type=float, default=48)
+    s.add_argument("--opacity", type=float, default=0.15)
+    s.add_argument("--angle", type=float, default=45)
+    s.add_argument("--color", default="#6B6A63", help="颜色 #RRGGBB")
+    s.add_argument("--password")
+    s.add_argument("--json", action="store_true")
+    s = dsub.add_parser("encrypt", help="设置打开密码（默认 AES-256）")
+    s.add_argument("-i", "--input", required=True)
+    s.add_argument("-o", "--output", required=True)
+    s.add_argument("--password", required=True, help="打开密码（至少 4 位）")
+    s.add_argument("--owner-password", dest="owner_password", help="所有者密码（默认同打开密码）")
+    s.add_argument("--algorithm", default="AES-256", choices=["AES-256", "AES-128", "RC4-128"])
+    s.add_argument("--json", action="store_true")
+    s = dsub.add_parser("decrypt", help="用正确密码解除 PDF 密码保护")
+    s.add_argument("-i", "--input", required=True)
+    s.add_argument("-o", "--output", required=True)
+    s.add_argument("--password", default="")
+    s.add_argument("--json", action="store_true")
+    s = dsub.add_parser("extract", help="提取逐页文字（txt / md）与表格（xlsx）")
+    s.add_argument("-i", "--input", required=True)
+    s.add_argument("--txt", help="输出纯文本 .txt 路径")
+    s.add_argument("--md", help="输出 Markdown .md 路径")
+    s.add_argument("--tables", help="输出表格 .xlsx 路径")
+    s.add_argument("--table-mode", dest="table_mode", choices=["per_table", "merged"], default="per_table")
+    s.add_argument("--password")
+    s.add_argument("--json", action="store_true")
+    dp.set_defaults(func=cmd_pdf, pdf_cmd=None)
+
+    # watch
+    gp = sub.add_parser("watch", help="监控文件夹自动跑：规则管理 / 立即扫描 / 前台轮询")
+    gsub = gp.add_subparsers(dest="watch_cmd", metavar="<子命令>")
+    s = gsub.add_parser("add", help="添加一条监控规则")
+    s.add_argument("--name", help="规则名称")
+    s.add_argument("--watch-dir", dest="watch_dir", required=True, help="要监控的文件夹")
+    s.add_argument("--output-dir", dest="output_dir", required=True, help="处理结果输出目录")
+    s.add_argument("--archive-dir", dest="archive_dir", help="成功后源文件移入的归档目录（可选）")
+    s.add_argument("--error-dir", dest="error_dir", help="失败源文件隔离目录（可选）")
+    s.add_argument("--glob", default="*.*", help="文件名通配符（默认 *.*，可用 ; 分隔多个）")
+    s.add_argument("--action", required=True,
+                   choices=["excel_clean", "excel_summary", "word_replace", "pdf_watermark", "excel_to_chart_ppt", "workflow"])
+    s.add_argument("--params", help="动作参数 JSON，如 '{\"text\":\"内部资料\"}'")
+    s.add_argument("--interval", type=int, default=5, help="轮询间隔秒（默认 5，最小 2）")
+    s.add_argument("--disabled", action="store_true", help="创建后设为停用")
+    s.add_argument("--data-dir", dest="data_dir", help="数据目录（规则 / 指纹 / 历史）")
+    s.add_argument("--json", action="store_true")
+    s = gsub.add_parser("list", help="列出规则与最近事件")
+    s.add_argument("--history", type=int, default=10)
+    s.add_argument("--data-dir", dest="data_dir")
+    s.add_argument("--json", action="store_true")
+    s = gsub.add_parser("remove", help="删除一条监控规则")
+    s.add_argument("id", help="规则 ID")
+    s.add_argument("--data-dir", dest="data_dir")
+    s.add_argument("--json", action="store_true")
+    s = gsub.add_parser("scan", help="立即扫描一次（确定性同步触发）")
+    s.add_argument("--id", help="只扫描指定规则（默认扫描全部启用规则）")
+    s.add_argument("--data-dir", dest="data_dir")
+    s.add_argument("--json", action="store_true")
+    s = gsub.add_parser("run", help="前台轮询运行（Ctrl+C 或 --max-seconds 退出）")
+    s.add_argument("--id", help="只运行指定规则")
+    s.add_argument("--max-seconds", dest="max_seconds", type=float, help="最多运行多少秒（测试 / 定时用）")
+    s.add_argument("--data-dir", dest="data_dir")
+    s.add_argument("--json", action="store_true")
+    gp.set_defaults(func=cmd_watch, watch_cmd=None)
 
     # convert-pdf
     sp = sub.add_parser("convert-pdf", help="批量转换 PDF（需要本机 LibreOffice）")
@@ -479,7 +717,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         # 如 `python cli.py excel` 没带子命令
         parser.print_help()
         return 2
-    for grp_attr in ("excel_cmd", "word_cmd", "ppt_cmd", "workflow_cmd"):
+    for grp_attr in ("excel_cmd", "word_cmd", "ppt_cmd", "workflow_cmd", "pdf_cmd", "watch_cmd"):
         if hasattr(args, grp_attr) and getattr(args, grp_attr) is None:
             parser.print_help()
             return 2

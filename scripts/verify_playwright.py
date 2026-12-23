@@ -10,12 +10,13 @@
 
 脚本会：
 - 验证三合一实时换肤：editorial / hardware / aurora × 浅 / 深 共 6 组 token（纸色、字体、圆角、网格、极光、玻璃拟态、进度线）；
-- 验证滑动分段指示器（风格切换、浅深切换、Excel / Word / PPT 子标签）与滚动进度线 / 粘性顶栏；
+- 验证滑动分段指示器（风格切换、浅深切换、Excel / Word / PPT / PDF 子标签）与滚动进度线 / 粘性顶栏；
 - 验证切换后刷新通过 localStorage（oap_style / oap_theme）恢复、无外部 CDN；
-- 点击总览「生成并体验示例文件」，验证 11 个示例文件与下载目录；
-- 走通 模板批量生成、Excel 合并/汇总、Word 预览/替换/检查、PPT 蓝图生成、工作流演练与运行；
-- 触发真实文件下载并校验 ZIP 内容；
+- 点击总览「生成并体验示例文件」，验证 13 个示例文件与下载目录；
+- 走通 模板批量生成、Excel 合并/汇总、Word 预览/替换/检查、PPT 蓝图与 Excel → 图表 PPT、PDF 工具箱（拆分/水印/提取/检查）、文件夿监控、工作流演练与运行；
+- 触发真实文件下载并校验 ZIP / PPTX（含原生图表 chart XML）/ PDF（中文水印可提取）内容；
 - 记录桌面端（1440×900）与移动端（390×844）截图（含 v2 三风格对照截图）；
+- 校验并输出 3 张新版功能截图到 docs/screenshots/（pdf-tools.png / excel-chart-ppt.png / folder-watch.png）；
 - 断言 0 个 console error / 0 个 page error / 0 个失败请求 / 0 个外部请求。
 """
 from __future__ import annotations
@@ -39,6 +40,8 @@ def main() -> int:
     base = a.url.rstrip("/")
     out_dir = Path(a.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    docs_dir = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
+    docs_dir.mkdir(parents=True, exist_ok=True)
 
     console_errors, page_errors, failed_requests, bad_responses, external_requests = [], [], [], [], []
     shots = []
@@ -49,6 +52,23 @@ def main() -> int:
         page.screenshot(path=str(p), full_page=False)
         shots.append(str(p))
         return p
+
+    def shot_tall(page, name, height=1120):
+        """临时加高视口拍一张完整功能截图，再恢复 1440×900。"""
+        page.set_viewport_size({"width": 1440, "height": height})
+        page.wait_for_timeout(350)
+        p = shot(page, name)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(250)
+        return p
+
+    def publish_doc_shot(src_name, doc_name):
+        import shutil
+
+        src = out_dir / src_name
+        if src.exists():
+            shutil.copy2(src, docs_dir / doc_name)
+            print(f"  → 已复制 {src_name} → docs/screenshots/{doc_name}")
 
     def check(name, cond, extra=""):
         checks.append({"name": name, "ok": bool(cond), "extra": extra})
@@ -246,7 +266,9 @@ def main() -> int:
 
         # ── 子标签滑动分段器（Excel / Word / PPT） ──
         print("→ 子标签滑动指示器（Excel / Word / PPT）")
-        for group, tab, sub in [("excel", "excel", "excel-summary"), ("word", "word", "word-replace"), ("ppt", "ppt", "ppt-blueprint")]:
+        for group, tab, sub in [("excel", "excel", "excel-summary"), ("word", "word", "word-replace"),
+                                ("ppt", "ppt", "ppt-blueprint"), ("ppt", "ppt", "ppt-chart"),
+                                ("pdf", "pdf", "pdf-extract")]:
             page.click(f'.nav-item[data-tab="{tab}"]')
             page.wait_for_timeout(250)
             page.click(f'.subtabs[data-group="{group}"] .subtab[data-sub="{sub}"]')
@@ -265,7 +287,7 @@ def main() -> int:
         page.click("#btn-generate-samples")
         page.wait_for_selector("#sample-result .sample-item", timeout=20000)
         n_samples = page.locator("#sample-result .sample-item").count()
-        check("生成 11 个示例文件", n_samples == 11, f"实际 {n_samples}")
+        check("生成 13 个示例文件", n_samples == 13, f"实际 {n_samples}")
         sr_text = page.inner_text("#sample-result")
         check("示例已复制到 workspace/downloads", "downloads" in sr_text and "office-autopilot-samples" in sr_text)
         page.wait_for_timeout(300)
@@ -358,6 +380,137 @@ def main() -> int:
         dl2.save_as(str(tmp2))
         check("下载的 PPTX 是合法 ZIP 容器", tmp2.stat().st_size > 5000 and tmp2.read_bytes()[:2] == b"PK", dl2.suggested_filename)
         shot(page, "09-desktop-ppt-blueprint.png")
+
+        print("→ PPT 工具：Excel → 图表 PPT（原生可编辑图表）")
+        page.click('.subtabs[data-group="ppt"] .subtab[data-sub="ppt-chart"]')
+        page.wait_for_selector("#sub-ppt-chart", state="visible", timeout=10000)
+        page.click('[data-sample-fill="ppt-chart"]')
+        page.wait_for_selector("#chart-options:not([hidden])", timeout=20000)
+        page.wait_for_function("document.querySelectorAll('#chart-values input').length >= 2", timeout=15000)
+        check("图表 PPT 自动识别数值列", page.locator("#chart-values input").count() == 3
+              and page.locator("#chart-category").input_value() == "月份",
+              f"cat={page.locator('#chart-category').input_value()}")
+        check("图表 PPT 预览表格显示前 5 行", page.locator("#chart-preview-table tbody tr").count() == 5)
+        page.select_option("#chart-category", "区域")
+        page.select_option("#chart-aggregate", "sum")
+        page.select_option("#chart-type", "bar")
+        page.select_option("#chart-theme", "warm")
+        page.wait_for_timeout(150)
+        page.click("#btn-chart-run")
+        page.wait_for_selector("#res-ppt-chart.result.ok", timeout=25000)
+        chart_text = page.inner_text("#res-ppt-chart")
+        check("图表 PPT 生成 5 页且含条形图", "5 页" in chart_text and "条形图" in chart_text and "3 个" in chart_text,
+              chart_text[:100])
+        check("图表 PPT 结果含确定性核心发现", "核心发现" in chart_text and "合计" in chart_text)
+        check("图表 PPT 结果有下载按钮", page.locator("#res-ppt-chart .dl-btn").count() >= 1)
+        page.locator("#chart-options").scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, -110)")
+        page.wait_for_timeout(3200)  # 等 Toast 淡出，截图更干净
+        shot_tall(page, "excel-chart-ppt.png", 1180)
+        publish_doc_shot("excel-chart-ppt.png", "excel-chart-ppt.png")
+        with page.expect_download(timeout=20000) as dl_chart_info:
+            page.click("#res-ppt-chart .dl-btn")
+        dl_chart = dl_chart_info.value
+        tmp_chart = Path(tempfile.mkdtemp()) / dl_chart.suggested_filename
+        dl_chart.save_as(str(tmp_chart))
+        import zipfile as _zip
+
+        with _zip.ZipFile(tmp_chart) as zf:
+            chart_parts = [n for n in zf.namelist() if n.startswith("ppt/charts/chart") and n.endswith(".xml")]
+            chart_xml = zf.read(chart_parts[0]).decode("utf-8") if chart_parts else ""
+        check("图表 PPT 内含原生可编辑图表（ppt/charts/chart*.xml）", bool(chart_parts))
+        check("图表 XML 含系列名与缓存数值（非静态图片）", "销售额" in chart_xml and "867.4" in chart_xml,
+              str(chart_parts[:1]))
+
+        # ── 07 PDF 工具 ──
+        print("→ PDF 工具：拆分抽页 / 中文水印 / 提取表格 / 检查 PDF")
+        page.click('.nav-item[data-tab="pdf"]')
+        expect(page.locator("#panel-pdf")).to_be_visible()
+        page.wait_for_timeout(200)
+        page.click('.subtabs[data-group="pdf"] .subtab[data-sub="pdf-split"]')
+        page.click('[data-sample-fill="pdf-split"]')
+        page.wait_for_selector("#dz-pdf-split-files .file-chip", timeout=20000)
+        page.select_option("#pdf-split-mode", "ranges")
+        page.fill("#pdf-split-ranges", "1-2,3")
+        page.click('[data-action="pdf-split"]')
+        page.wait_for_selector("#res-pdf-split.result.ok", timeout=25000)
+        split_text = page.inner_text("#res-pdf-split")
+        check("PDF 按页码拆分 3 页 → 2 个文件并打包 ZIP", "2 个文件" in split_text and "ZIP" in split_text, split_text[:80])
+
+        page.click('.subtabs[data-group="pdf"] .subtab[data-sub="pdf-watermark"]')
+        page.click('[data-sample-fill="pdf-watermark"]')
+        page.wait_for_selector("#dz-pdf-watermark-files .file-chip", timeout=20000)
+        page.fill("#pdf-wm-text", "内部资料 · 仅供内部使用")
+        page.click('[data-action="pdf-watermark"]')
+        page.wait_for_selector("#res-pdf-watermark.result.ok", timeout=25000)
+        wm_text = page.inner_text("#res-pdf-watermark")
+        check("PDF 中文水印应用到 3 页", "3 页" in wm_text and "内部资料" in wm_text, wm_text[:80])
+        check("PDF 水印中文使用系统嵌入字体", "已嵌入系统 CJK 字体" in wm_text, wm_text[:120])
+        with page.expect_download(timeout=20000) as dl_wm_info:
+            page.click("#res-pdf-watermark .dl-btn")
+        dl_wm = dl_wm_info.value
+        tmp_wm = Path(tempfile.mkdtemp()) / dl_wm.suggested_filename
+        dl_wm.save_as(str(tmp_wm))
+        from pypdf import PdfReader as _PdfReader
+
+        wm_reader = _PdfReader(str(tmp_wm))
+        wm_page_text = wm_reader.pages[0].extract_text()
+        check("下载的水印 PDF 共 3 页且中文水印可提取", len(wm_reader.pages) == 3 and "内部资料" in wm_page_text,
+              wm_page_text[-60:])
+        page.evaluate("window.scrollTo(0, document.querySelector('.subtabs[data-group=\"pdf\"]').getBoundingClientRect().top + window.scrollY - 90)")
+        page.wait_for_timeout(3200)  # 等 Toast 淡出
+        shot_tall(page, "pdf-tools.png", 1080)
+        publish_doc_shot("pdf-tools.png", "pdf-tools.png")
+
+        page.click('.subtabs[data-group="pdf"] .subtab[data-sub="pdf-extract"]')
+        page.click('[data-sample-fill="pdf-extract"]')
+        page.wait_for_selector("#dz-pdf-extract-files .file-chip", timeout=20000)
+        page.select_option("#pdf-extract-kind", "tables")
+        page.click('[data-action="pdf-extract"]')
+        page.wait_for_selector("#res-pdf-extract.result.ok", timeout=25000)
+        ext_text = page.inner_text("#res-pdf-extract")
+        check("PDF 提取表格识别到 2 张表并导出 xlsx", "2 张表格" in ext_text and ".xlsx" in ext_text, ext_text[:80])
+        with page.expect_download(timeout=20000) as dl_tbl_info:
+            page.click("#res-pdf-extract .dl-btn")
+        dl_tbl = dl_tbl_info.value
+        tmp_tbl = Path(tempfile.mkdtemp()) / dl_tbl.suggested_filename
+        dl_tbl.save_as(str(tmp_tbl))
+        check("下载的 PDF 表格 xlsx 为合法 Excel 容器", tmp_tbl.read_bytes()[:2] == b"PK" and tmp_tbl.stat().st_size > 3000)
+        page.click('[data-action="pdf-inspect"]')
+        page.wait_for_selector("#res-pdf-inspect.result.ok", timeout=20000)
+        insp_text = page.inner_text("#res-pdf-inspect")
+        check("PDF 检查显示页数 / 元数据 / 逐页文字长度", "3" in insp_text and "元数据" in insp_text and "逐页文字长度" in insp_text, insp_text[:80])
+
+        # ── 08 文件夹监控 ──
+        print("→ 文件夹监控：一键示例预设 + 立即扫描 + 后台轮询开关")
+        page.click('.nav-item[data-tab="watch"]')
+        expect(page.locator("#panel-watch")).to_be_visible()
+        page.wait_for_timeout(250)
+        page.click("#btn-watch-preset")
+        page.wait_for_function("document.querySelectorAll('#watch-rules .wf-item').length === 2", timeout=20000)
+        page.wait_for_function("document.querySelectorAll('#watch-history-table tbody tr').length >= 2", timeout=35000)
+        watch_hist = page.inner_text("#watch-history-table")
+        check("文件夹监控预设生成 2 条规则", page.locator("#watch-rules .wf-item").count() == 2)
+        check("一键扫描处理 2 个示例文件（PPT + PDF 水印）",
+              "月度销售数据_图表.pptx" in watch_hist and "示例合同_水印.pdf" in watch_hist and "ok 成功" in watch_hist,
+              watch_hist[:100])
+        watch_evts = page.inner_text("#watch-events")
+        check("监控扫描结果卡片显示处理 2 个", "处理 2 个" in watch_evts, watch_evts[:80])
+        page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(3200)  # 等 Toast 淡出
+        shot_tall(page, "folder-watch.png", 1500)
+        publish_doc_shot("folder-watch.png", "folder-watch.png")
+        # 手动扫描一次：指纹去重，已归档文件不再重复处理
+        page.click("#btn-watch-scan")
+        page.wait_for_function("document.querySelector('#watch-events').textContent.includes('处理 0 个')", timeout=15000)
+        check("手动再次扫描按指纹去重（处理 0 个）", "处理 0 个" in page.inner_text("#watch-events"))
+        # 启动 / 停止后台轮询
+        page.click("#btn-watch-toggle")
+        page.wait_for_function("document.querySelector('#watch-status-badge').textContent.includes('运行中')", timeout=8000)
+        check("启动后台轮询状态变为运行中", "运行中" in page.inner_text("#watch-status-badge"))
+        page.click("#btn-watch-toggle")
+        page.wait_for_function("document.querySelector('#watch-status-badge').textContent.includes('未运行')", timeout=8000)
+        check("停止后台轮询状态变为未运行", "未运行" in page.inner_text("#watch-status-badge"))
 
         print("→ 批处理工作流：演练 + 运行")
         page.click('.nav-item[data-tab="workflow"]')
@@ -453,6 +606,17 @@ def main() -> int:
         mpage.wait_for_function("document.querySelector('#wf-text').value.includes('excel.merge')", timeout=15000)
         mpage.wait_for_timeout(300)
         shot(mpage, "15-mobile-workflow.png")
+        for mtab in ("pdf", "watch"):
+            mpage.click(f'.nav-item[data-tab="{mtab}"]')
+            mpage.wait_for_timeout(450)
+            ov = mpage.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            check(f"移动端 {mtab} 页无横向溢出", ov <= 1, f"overflow={ov}px")
+            shot(mpage, f"16-mobile-{mtab}.png")
+        mpage.click('.nav-item[data-tab="ppt"]')
+        mpage.click('.subtabs[data-group="ppt"] .subtab[data-sub="ppt-chart"]')
+        mpage.wait_for_timeout(450)
+        ov = mpage.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        check("移动端 PPT 图表子标签无横向溢出", ov <= 1, f"overflow={ov}px")
         mctx.close()
         browser.close()
 

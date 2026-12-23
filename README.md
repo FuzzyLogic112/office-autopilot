@@ -1,8 +1,8 @@
 # OfficeAutoPilot（办公自动驾驶）
 
-**100% 本地运行、零 AI、离线可用的 Office 自动化套件** —— 支持 Word `.docx`、Excel `.xlsx`、PowerPoint `.pptx`。
+**100% 本地运行、零 AI、离线可用的 Office 自动化套件** —— 支持 Word `.docx`、Excel `.xlsx`、PowerPoint `.pptx`，以及 **PDF 工具箱**、**Excel → 原生可编辑图表 PPT** 与 **监控文件夹自动跑**。
 
-> 用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档；同时覆盖日常的合并、拆分、清洗、替换、提取、汇总与 JSON 蓝图排版。
+> 用 Excel / CSV 数据批量生成 Word、PPT、Excel 文档；同时覆盖日常的合并、拆分、清洗、替换、提取、汇总、PDF 处理（合并 / 拆分抽页 / 中文水印 / AES-256 加密解密 / 提取文字与表格）、Excel 直出带可编辑图表的 PPT，以及监控文件夹自动处理流水线。
 > 所有规则都是**确定性**的：不调用任何 AI / LLM 接口，不上传任何文件，不加载任何外部 CDN，断网也能用。
 
 <p align="center">
@@ -10,10 +10,16 @@
   <br><sub>▲ 本地 Web 工作台「01 总览 / 快速上手」——社论编辑风 · 浅色（默认风格）</sub>
 </p>
 
-- 本地 Web 工作台（6 个页签，拖拽上传，一键示例）
+- 本地 Web 工作台（8 个页签，拖拽上传，一键示例）
 - 统一命令行 CLI（全部子命令支持 `--json` 与规范退出码 `0/1/2`）
 - 纯 Python 引擎（`engine/`），可直接作为库调用
 - 基于开源项目 [`dream-zjk/officekit`](https://github.com/dream-zjk/officekit)（MIT）二次开发，许可证与依赖声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+
+**v1.1.0 新增（零 AI 三件套）**
+
+- 🧰 **PDF 工具箱（`engine/pdf_tools.py`）**：合并、拆分抽页、中文对角半透明水印、AES-256 加密 / 解密、逐页文字与表格提取、PDF 检查（页数 / 元数据 / 逐页文字长度）——**不需要 LibreOffice**。
+- 📈 **Excel → 图表 PPT（`engine/chart_ppt.py`）**：`.xlsx` / `.csv` 直出 5 页演示文稿，第 3 页是 **PowerPoint 原生可编辑图表**（柱状 / 条形 / 折线 / 饼图，非静态图片）。
+- 📁 **监控文件夹自动跑（`engine/watcher.py`）**：纯 Python 线程轮询 + SHA-256 内容指纹去重 + 归档 / 错误隔离 + 最近 100 条处理记录，支持清洗 / 汇总 / 替换 / 水印 / 图表 PPT / 工作流六类动作。
 
 ---
 
@@ -39,14 +45,24 @@
   </tr>
 </table>
 
+**v1.1 新功能实拍**
+
+<table>
+  <tr>
+    <td align="center" width="33%" valign="top"><img src="docs/screenshots/pdf-tools.png" width="100%" alt="PDF 工具箱 · 中文文字水印"><br><sub>🧰 <b>PDF 工具箱</b> —— 中文水印、拆分抽页、加密解密、提取文字与表格（无需 LibreOffice）</sub></td>
+    <td align="center" width="33%" valign="top"><img src="docs/screenshots/excel-chart-ppt.png" width="100%" alt="Excel → 带原生可编辑图表的 PPT"><br><sub>📈 <b>Excel → 图表 PPT</b> —— 5 页演示文稿，第 3 页为 PowerPoint 原生可编辑图表</sub></td>
+    <td align="center" width="34%" valign="top"><img src="docs/screenshots/folder-watch.png" width="100%" alt="文件夹监控自动跑"><br><sub>📁 <b>文件夹监控</b> —— 指纹去重、一键示例扫描、自动归档与处理记录</sub></td>
+  </tr>
+</table>
+
 ---
 
 ## 1. 快速开始
 
 ### 环境要求
 - Python **3.9+**（在 3.12 上完成全部测试）
-- 依赖见 `requirements.txt`：`python-docx`、`openpyxl`、`python-pptx`、`Jinja2`、`docxtpl`、`docxcompose`、`lxml`、`Flask`、`Pillow`
-- 可选：**LibreOffice**（仅 PDF 转换需要；不装不影响其它功能）
+- 依赖见 `requirements.txt`：`python-docx`、`openpyxl`、`python-pptx`、`Jinja2`、`docxtpl`、`docxcompose`、`lxml`、`Flask`、`Pillow`、`pypdf`、`reportlab`、`pdfplumber`
+- 可选：**LibreOffice**（仅「Word/Excel/PPT → PDF」转换需要；PDF 工具箱与其它全部功能都不依赖它）
 
 ### 一键启动
 
@@ -75,8 +91,8 @@ python cli.py serve --port 8765
 ```
 
 启动后在浏览器打开 **http://127.0.0.1:8765/**，点击首页的大按钮 **「生成并体验示例文件」**：
-会生成 11 个中文业务示例文件（`员工名单.xlsx`、`录用通知书模板.docx`、`季度汇报模板.pptx`、`多部门月报_A/B.xlsx`、`演示蓝图.json`、`示例工作流.json` 等），
-同时复制到工作区的 `downloads/office-autopilot-samples/` 目录，并自动载入工作台供 6 个页签直接体验。
+会生成 13 个中文业务示例文件（`员工名单.xlsx`、`录用通知书模板.docx`、`季度汇报模板.pptx`、`多部门月报_A/B.xlsx`、`演示蓝图.json`、`示例工作流.json`、`示例合同.pdf`、`月度销售数据.xlsx` 等），
+同时复制到工作区的 `downloads/office-autopilot-samples/` 目录，并自动载入工作台供 8 个页签直接体验。
 
 ---
 
@@ -90,20 +106,23 @@ office-autopilot/
 ├── make_samples.py              示例文件生成器（= cli.py make-samples）
 ├── requirements.txt
 ├── README.md / LICENSE / THIRD_PARTY_NOTICES.md
-├── docs/screenshots/            README 界面预览插图（6 张，三风格 + 功能实拍 + 移动端）
+├── docs/screenshots/            README 界面预览插图（9 张，三风格 + 功能实拍 + v1.1 新功能 + 移动端）
 ├── officekit/                   原样收录的 officekit 核心（MIT，保留其 LICENSE）
 ├── engine/                      纯确定性引擎（零 AI）
 │   ├── util.py                  原子暂存 AtomicDir / AtomicBatch、ZIP、文件名清洗… 
 │   ├── textops.py               保留 run 格式的段落替换、Word/PPT 段落遍历、占位符扫描
-│   ├── inspect.py               统一检查与校验（大纲/统计/占位符/空单元格/问题）
+│   ├── inspect.py               统一检查与校验（大纲/统计/占位符/空单元格/问题，含 PDF 检查）
 │   ├── batch_fill.py            Excel/CSV 驱动的模板批量生成
 │   ├── excel_tools.py           合并 / 拆分 / 清洗 / 分组汇总
 │   ├── word_tools.py            合并 / 批量替换 / 提取表格 / 提取图片
 │   ├── ppt_tools.py             合并 / 批量替换 / 提取大纲
 │   ├── blueprint.py             JSON 蓝图 → PPTX（slate / warm / mono）
+│   ├── chart_ppt.py             Excel / CSV → 带原生可编辑图表的 5 页 PPT（v1.1）
+│   ├── pdf_tools.py             PDF 合并 / 拆分 / 中文水印 / 加密解密 / 提取文字表格 / 检查（v1.1）
+│   ├── watcher.py               监控文件夹自动跑：规则 / 指纹去重 / 归档隔离 / 后台轮询（v1.1）
 │   ├── workflow.py              JSON 批处理配方引擎（失败回滚）
 │   ├── convert.py               LibreOffice PDF 转换（可选）
-│   ├── doctor.py                环境自检
+│   ├── doctor.py                环境自检（含 PDF 依赖与水印字体状态）
 │   ├── samples.py               中文业务示例生成器
 │   └── jobs.py                  本地任务日志
 ├── web/                         单页前端（原生 HTML/CSS/JS，无框架、无 CDN）
@@ -113,8 +132,8 @@ office-autopilot/
 ├── sample_data/                 已生成的示例文件（可直接使用）
 ├── recipes/                     示例工作流配方
 ├── scripts/verify_playwright.py Playwright 无头浏览器端到端验证脚本
-├── tests/                       pytest 测试套件（103 个测试）
-└── data/                        运行时数据（上传 uploads/、输出 outputs/、日志 jobs.json、用户配方 recipes/）——可随时删除
+├── tests/                       pytest 测试套件（147 个测试）
+└── data/                        运行时数据（上传 uploads/、输出 outputs/、日志 jobs.json、用户配方 recipes/、监控规则与历史）——可随时删除
 ```
 
 ---
@@ -127,7 +146,7 @@ office-autopilot/
 - 📓 **Hardware 工程手册风 × Apple.com**：工业纸 `#F5F5F7` + 48px CSS 坐标网格 + 16px 发丝卡 + Signal Orange `#FF4D00` 胶囊按钮（顶部镜面高光 + 按压缩放）；深色 `#000000` / `#1D1D1F` + `#FF5A1F` / `#30D158`。
 - 🌌 **Aurora 极光暗黑风**：深空 `#07070D` + 纯 CSS 三重径向紫青极光网格 + 玻璃拟态卡片（`backdrop-blur(18px)`）+ 紫罗兰渐变标题与按钮光晕；浅色 `#F6F7FE` 玻璃变体。
 
-顶栏包含当前分区面包屑、风格 / 主题滑动分段器（指示块按激活按钮实测位移弹簧滑动）、2px 滚动进度线（古铜金 / 信号橙 / 紫青渐变）；Excel / Word / PPT 子标签同样使用滑动指示器；所有按钮具备悬停上浮、`active:scale(0.97)` 按压反馈与 `cubic-bezier(0.22, 1, 0.36, 1)` 缓动，并尊重 `prefers-reduced-motion`。
+顶栏包含当前分区面包屑、风格 / 主题滑动分段器（指示块按激活按钮实测位移弹簧滑动）、2px 滚动进度线（古铜金 / 信号橙 / 紫青渐变）；Excel / Word / PPT / PDF 子标签同样使用滑动指示器；所有按钮具备悬停上浮、`active:scale(0.97)` 按压反馈与 `cubic-bezier(0.22, 1, 0.36, 1)` 缓动，并尊重 `prefers-reduced-motion`。
 适配桌面与手机（390×844 无横向溢出），**没有任何外部字体 / CDN / 脚本**。
 
 | 页签 | 功能 |
@@ -136,8 +155,10 @@ office-autopilot/
 | **02 模板批量生成** | 拖拽上传模板（.docx/.pptx/.xlsx）+ 数据源（.xlsx/.csv）→ 自动识别 `{{占位符}}` → 列映射表（可手动改）→ 数据预览 → 文件名规则（如 `录用通知书_{{姓名}}.docx`）→ 一键生成 N 份并下载 ZIP；内置 Word / PPT 示例预设 |
 | **03 Excel 工具** | 合并（纵向追加按表头对齐 / 一文件一工作表）、按列拆分（自动打包 ZIP）、数据清洗（去空格 / 删空行 / 按列去重 / 日期与数字规范化）、多文件分组汇总（sum/avg/count/min/max，带样式报表） |
 | **04 Word 工具** | 合并（分页符可选）、批量查找替换（预览差异 / 正则 / 忽略大小写 / 保留 run 格式）、提取全部表格到多工作表 `.xlsx`、提取内嵌图片为 ZIP、文档检查（大纲 / 统计 / 占位符 / 问题） |
-| **05 PPT 工具** | 合并多个演示文稿、批量替换、提取大纲（xlsx / md / 两者打包）、**JSON 蓝图 → PPTX**（cover / section / kpi / bullets / table / closing 六种版式，slate / warm / mono 三套主题） |
+| **05 PPT 工具** | 合并多个演示文稿、批量替换、提取大纲（xlsx / md / 两者打包）、**JSON 蓝图 → PPTX**（cover / section / kpi / bullets / table / closing 六种版式，slate / warm / mono 三套主题）、**Excel → 图表 PPT**（自动识别工作表/类别列/数值列 → 5 页 PPT，第 3 页为可编辑原生图表，支持分组聚合 sum/avg/count） |
 | **06 批处理工作流** | 编辑 / 校验 / 运行 / 另存复用 JSON 配方，内置「月底报表自动化流水线」示例；可选 LibreOffice PDF 转换；完整任务日志 |
+| **07 PDF 工具** | 合并、拆分抽页（每页一个 / 自定义页码范围如 `1-3,5,8-10` / 每 N 页一组）、对角中文半透明水印、AES-256 加密 / 解密、逐页文字提取（txt / md）、表格识别导出带样式 `.xlsx`、PDF 检查（页数 / 元数据 / 逐页文字长度）——**无需 LibreOffice** |
+| **08 文件夹监控** | 规则增删改 / 启停，后台轮询服务（可启停，关闭服务时优雅退出），一键示例预设，手动「立即扫描一次」，SHA-256 指纹去重，归档 / 错误隔离，最近 100 条处理记录；动作：Excel 清洗 / 分组汇总、Word 替换、PDF 水印、Excel → 图表 PPT、工作流配方 |
 
 **上传与任务机制**：所有上传先落到本机 `data/uploads/<job_id>/`，产物写到 `data/outputs/<job_id>/<动作>/`，
 通过 `/api/download/...` 直接下载。示例文件生成后会同步复制到 `downloads/office-autopilot-samples/`（`/workspace/downloads/office-autopilot-samples/`）。
@@ -147,8 +168,11 @@ office-autopilot/
 `GET /api/health` · `GET /api/doctor` · `GET /api/jobs` · `GET /api/samples` · `POST /api/samples/generate` · `POST /api/upload` ·
 `POST /api/table/preview` · `POST /api/inspect` · `POST /api/batch-fill/preview` · `POST /api/batch-fill/run` ·
 `POST /api/excel/merge|split|clean|summary` · `POST /api/word/merge|replace|extract-tables|extract-images` ·
-`POST /api/ppt/merge|replace|extract|blueprint` · `GET /api/ppt/blueprint/sample` · `GET|POST /api/workflows` · `DELETE /api/workflows/<id>` ·
-`POST /api/workflow/run` · `POST /api/convert/pdf` · `GET /api/download/<job_id>/<relpath>`
+`POST /api/ppt/merge|replace|extract|blueprint` · `POST /api/ppt/chart-preview` · `POST /api/ppt/chart-ppt` · `GET /api/ppt/blueprint/sample` · `GET|POST /api/workflows` · `DELETE /api/workflows/<id>` ·
+`POST /api/workflow/run` · `POST /api/convert/pdf` ·
+`POST /api/pdf/merge|split|watermark|encrypt|decrypt|extract-text|extract-tables|inspect` ·
+`GET /api/watch` · `POST /api/watch/rules` · `PUT|PATCH /api/watch/rules/<id>` · `DELETE /api/watch/rules/<id>` · `POST /api/watch/scan|start|stop|preset` · `DELETE /api/watch/history` ·
+`GET /api/download/<job_id>/<relpath>`
 
 ---
 
@@ -193,6 +217,26 @@ python cli.py ppt merge -i a.pptx b.pptx -o out/merged.pptx
 python cli.py ppt replace -i deck.pptx --find 旧文案 --replace 新文案 --output-dir out --dry-run
 python cli.py ppt extract -i sample_data/季度汇报模板.pptx -o out/outline.xlsx --md out/outline.md
 python cli.py ppt blueprint sample_data/演示蓝图.json -o out/季度汇报.pptx --theme slate   # slate | warm | mono
+python cli.py ppt from-excel -i sample_data/月度销售数据.xlsx -o out/销售图表.pptx \
+  --category 区域 --values 销售额,订单数 --chart-type column --aggregate sum --theme slate
+#   --chart-type column|bar|line|pie · --aggregate sum|avg|count|none · --sheet / --title / --subtitle
+
+# PDF 工具箱（无需 LibreOffice）
+python cli.py pdf merge -i a.pdf b.pdf c.pdf -o out/合并.pdf
+python cli.py pdf split -i out/合并.pdf -o out/拆分 --mode ranges --ranges "1-3,5,8-10"   # single | ranges | chunks
+python cli.py pdf watermark -i out/合并.pdf -o out/水印.pdf --text "内部资料 · 仅供内部使用" --opacity 0.15 --angle 45
+python cli.py pdf encrypt -i out/合并.pdf -o out/加密.pdf --password mypass1234     # AES-256
+python cli.py pdf decrypt -i out/加密.pdf -o out/已解密.pdf --password mypass1234
+python cli.py pdf extract -i out/合并.pdf --txt out/文字.txt --md out/文字.md --tables out/表格.xlsx
+python cli.py inspect sample_data/示例合同.pdf --json      # PDF 检查已集成到统一 inspect
+
+# 文件夹监控（规则 / 指纹 / 历史保存在 --data-dir，默认 ./data）
+python cli.py watch add --name "月报清洗" --watch-dir ./inbox --output-dir ./out --archive-dir ./archive \
+  --glob "*.xlsx" --action excel_clean --params '{"dedupe_keys":["记录编号"],"normalize_dates":true}' --interval 5
+python cli.py watch list
+python cli.py watch scan                              # 确定性同步扫描一次
+python cli.py watch run --max-seconds 60              # 前台轮询（Ctrl+C 退出）
+python cli.py watch remove <规则ID>
 
 # 批处理工作流
 python cli.py workflow validate sample_data/示例工作流.json
@@ -296,6 +340,44 @@ python cli.py serve --port 8765
 调用本机 `soffice --headless --convert-to pdf`（支持环境变量 `OAP_SOFFICE` 指定路径）。
 未安装时：`doctor` 显示「未检测到 LibreOffice」，Web 与 CLI 返回明确的 `libreoffice_not_found` 提示，**不会崩溃，不影响其它功能**。
 
+### 5.8 PDF 工具箱（`engine/pdf_tools.py` · v1.1，无需 LibreOffice）
+
+全部纯 Python 本地完成，复用开源库：`pypdf`（BSD-3，合并 / 拆分 / AES-256 加密解密 / 水印叠加）、`reportlab`（BSD-3，水印透明叠加层）、`pdfplumber`（MIT，逐页文字与表格识别）。
+
+- **合并**：按顺序合并多个 PDF，保留原页面内容；加密 PDF 提供 `password` 可自动解密后合并，否则明确报 `pdf_encrypted`。
+- **拆分抽页**：`single` 每页一个 PDF；`ranges` 按 `1-3,5,8-10`（支持中文逗号 / 破折号 / 全角数字）每段一个 PDF；`chunks` 每 N 页一组；产出多于 1 个文件自动打包 ZIP。
+- **文字水印**：所有页面居中叠加半透明对角文字（默认 45°、透明度 0.15、字号 48），支持中文 / 英文；过长自动等比缩小。中文优先嵌入系统 CJK 字体（文泉驿 / Noto CJK / PingFang / 微软雅黑等，可用 `OAP_CJK_FONT` 指定），找不到时退回 reportlab 内置 `STSong-Light` CID 字体并在结果 / doctor 中如实提示（不嵌入字形）。
+- **加密 / 解密**：默认 AES-256（缺少 cryptography 时自动回退 AES-128）；密码错误返回 `wrong_password`；对未加密 PDF 解密会原样另存并提示。
+- **提取文字**：pdfplumber 逐页提取 → `.txt`（`===== 第 N 页 =====` 分隔）或 `.md`（`## 第 N 页` 标题）；无文字（扫描件）时给出 warning。
+- **提取表格**：pdfplumber 表格识别 → 带样式 `.xlsx`：`per_table` 每表一个工作表（另附「目录」表：页码 / 表序号 / 行数 / 列数 / 工作表），`merged` 全部合并到一个工作表；表头深绿白字、隔行浅色、数值千分位格式、自动列宽；无表格时生成说明表并 warning。
+- **PDF 检查**：已集成到统一 `inspect`（CLI / `/api/inspect`）与专用 `/api/pdf/inspect`：页数、元数据（title / author / subject / creator / producer / 创建时间 / 修改时间）、是否加密、页面尺寸、逐页文字长度与前 60 字预览、问题列表（加密 / 无文字 / 损坏）。`doctor` 同步报告 `pypdf` / `reportlab` / `pdfplumber` 与水印字体状态。
+
+### 5.9 Excel → 图表 PPT（`engine/chart_ppt.py` · v1.1）
+
+纯 `openpyxl` + `python-pptx`，零图片截屏：图表通过 `CategoryChartData` + `add_chart` 写入，是 **PowerPoint 原生可编辑图表**（可在 PowerPoint 中右键「编辑数据」修改）。
+
+- 输入：`.xlsx` / `.csv` + 工作表（默认第一个）+ 类别列 + 1 个或多个数值列 + 图表类型（`column` 簇状柱状图 | `bar` 条形图 | `line` 折线图 | `pie` 饼图）+ 可选分组聚合（`sum` / `avg` / `count`）+ 标题 / 副标题 + 主题（`slate` / `warm` / `mono`）。
+- 自动推断：数值列（≥80% 非空单元格可解析为数字）、类别列（优先月份 / 季度 / 区域 / 部门 / 产品等）、建议数值列（优先销售额 / 收入 / 订单等）。预览 API：`POST /api/ppt/chart-preview` 返回工作表、列、数值列、列信息与 5 行样例，Web 端直接下拉选择。
+- 输出 5 页 16:9 演示文稿：
+  1. **封面**：标题、副标题、数据来源（文件名 + 工作表）、生成日期；
+  2. **KPI 摘要**：合计、平均、最高项（带类别）、最低项（带类别）、类别数 / 原表行数，以及其他数值列摘要；
+  3. **原生可编辑图表**：系列名 / 类别 / 数值缓存完整，三主题配色、图例、数据标签（柱 / 条 / 线显示数值，饼图显示类别名 + 百分比）、网格线、倾斜类别标签防重叠，并附带演讲者备注说明数据口径；
+  4. **带样式数据表**：前 10 行 + 合计行（表头深绿、隔行浅色、合计行加粗 + 上边框、数值千分位）；
+  5. **结论页**：由数字确定性推导的要点（共 N 条记录 / M 个类别、合计与平均、最高 / 最低及占比、前 3 名集中度、下一数值列摘要），零 AI。
+- 确定性规则：不聚合时若超过 30 行只展示前 30 个类别并 warning；聚合后按主指标降序保留前 30 个类别；饼图只使用第一个数值列并 warning。
+
+### 5.10 监控文件夹自动跑（`engine/watcher.py` · v1.1）
+
+纯 Python `threading`，零外部守护进程。规则持久化在 `data/watchers.json`，已处理指纹在 `data/watch_state.json`，最近 100 条事件在 `data/watch_history.json`。
+
+- **规则字段**：`id`、`name`、`watch_dir`、`output_dir`、`archive_dir?`、`error_dir?`、`file_glob`（默认 `*.*`，可用 `;` 分隔多个通配符）、`action`、`action_params`、`interval_sec`（默认 5，最小 2）、`enabled`。
+- **动作**：`excel_clean` | `excel_summary` | `word_replace` | `pdf_watermark` | `excel_to_chart_ppt` | `workflow`（引用 JSON 配方路径或对象）。
+- **指纹去重**：按「绝对路径 + SHA-256 + mtime(ns) + 大小」记录；文件未变化不重复处理；内容或修改时间变化则视为新版本重新处理；输出重名自动追加 `_2`、`_3`…
+- **原子性 / 隔离**：每个动作先在暂存目录执行，成功后才移动到 `output_dir`；失败记 `error` 事件，若配置 `error_dir` 则将源文件隔离移入（重名自动避让）；配置 `archive_dir` 时成功后将源文件归档移入。空文件与不匹配当前动作扩展名的文件记为 `skipped` 并记录指纹，不重复打扰。
+- **处理记录**：最近 100 条事件，包含时间、规则、文件名、状态 `ok/error/skipped`、说明、输出路径、耗时、错误码 / 隔离路径、SHA-256、大小。
+- **运行方式**：`POST /api/watch/scan` 或 `cli.py watch scan` 确定性同步扫描一次；`POST /api/watch/start|stop` 或「启动后台轮询」在 `server.py` 中由后台线程按规则间隔轮询，服务退出（SIGINT / SIGTERM）时优雅停止；上次开启状态会在下次启动服务时恢复。
+- **一键示例预设**：`POST /api/watch/preset` 将 `sample_data/月度销售数据.xlsx` 与 `示例合同.pdf` 复制到 `data/watch_demo/inbox`（不动原示例），生成「月度销售 → 图表 PPT」与「合同 PDF 加水印」两条规则并归档到 `data/watch_demo/archive`。
+
 ---
 
 ## 6. 示例数据（`sample_data/`，由 `make_samples.py` 生成）
@@ -311,27 +393,32 @@ python cli.py serve --port 8765
 | `员工手册_2025版.docx` / `培训通知_2025版.docx` | 含多处「2025」的文档（替换 / 合并演示） |
 | `演示蓝图.json` | 7 页经营汇报蓝图（cover / kpi / bullets / table / section / bullets / closing） |
 | `示例工作流.json` | 6 步自动化流水线配方 |
+| `示例合同.pdf` | 3 页中文技术服务合同（含双方信息表与费用明细表，可直接测试 PDF 拆分 / 水印 / 加密 / 提取 / 检查） |
+| `月度销售数据.xlsx` | 18 行月度销售数据（6 个月 × 3 个区域，销售额 / 订单数 / 成本，可直接生成图表 PPT 或用于监控预设） |
 
 ---
 
 ## 7. 测试与验证
 
-### 7.1 pytest（103 个测试全部通过）
+### 7.1 pytest（147 个测试全部通过）
 
 ```bash
-python -m pytest -q          # 103 passed
+python -m pytest -q          # 147 passed（v1.0 原有 104 个 + v1.1 新增 43 个）
 ```
 
-覆盖：`engine/util.py`（格式化、清洗、ZIP、AtomicDir / AtomicBatch 回滚，含替换中途失败恢复）、`inspect`（docx/pptx/xlsx/csv、损坏文件、占位符扫描）、
+覆盖：`engine/util.py`（格式化、清洗、ZIP、AtomicDir / AtomicBatch 回滚，含替换中途失败恢复）、`inspect`（docx/pptx/xlsx/csv/pdf、损坏文件、占位符扫描）、
 `batch_fill`（docx/pptx/xlsx 填充、docxtpl 与降级替换、跨 run 格式、特殊字符转义、公式保留、手工映射、strict、文件名规则、失败回滚）、
 `excel_tools`（合并/拆分/清洗/汇总全部选项与错误分支、样式检查）、`word_tools`（合并/替换/预览/原地回滚/正则/页眉表格/跨 run、提取表格含嵌套、提取图片）、
 `ppt_tools`（合并含图片与备注、替换/正则/原地、提取 xlsx+md）、`blueprint`（三主题、全部版式、校验错误矩阵、行列不一致告警）、
+`pdf_tools`（合并、三种拆分模式与页码范围解析、中文 / 英文水印与文字可提取校验、AES-256 加密解密与错误密码、文字 txt/md 与表格 per_table/merged 导出及样式、PDF 检查含加密与损坏文件、doctor 字体状态、全部 Web 端点与 CLI 子命令）、
+`chart_ppt`（预览与列推断、四种图表类型与原生 chart XML / 系列 / 数值校验、sum/avg/count 聚合与分组、三主题、饼图多系列告警、CSV、超过 30 行截断、错误矩阵、API 与 CLI）、
+`watcher`（规则 CRUD 与校验矩阵、指纹去重与修改后重处理、归档 / 错误隔离 / skipped、100 条历史上限、六种动作、后台轮询启停、示例预设、API 与 CLI）、
 `workflow`（校验、别名、样例 6 步端到端、dry-run 不落盘、失败整体回滚、通配符与步骤间暂存衔接、全部 op）、
-`convert`（假 soffice 脚本验证成功/失败路径与未安装提示）、`doctor`、`samples`、`jobs`、全部 CLI 子命令的 `--json` 与退出码 0/1/2、全部 Web API 端点（含上传校验、路径穿越防护、下载内容校验、工作流 CRUD、安全测试）。
+`convert`（假 soffice 脚本验证成功/失败路径与未安装提示）、`doctor`、`samples`、`jobs`、全部 CLI 子命令的 `--json` 与退出码 0/1/2、全部 Web API 端点（含上传校验、路径穿越防护、下载内容校验、工作流 CRUD、监控规则与历史、安全测试）。
 
-### 7.2 Playwright 无头 Chromium 端到端验证（22/22 通过）
+### 7.2 Playwright 无头 Chromium 端到端验证（109/109 通过）
 
-验证环境：Chromium (Playwright 1.66.1) 无头模式；服务端 `python server.py --port 8791 --no-browser`。
+验证环境：Chromium (Playwright 1.66.1) 无头模式；服务端 `python server.py --port 8791 --no-browser --data-dir data_pwtest`。
 
 ```bash
 python server.py --port 8791 --no-browser &
@@ -342,12 +429,12 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
   --out-dir ../office-autopilot-screenshots
 ```
 
-验证结果（`office-autopilot-screenshots/verify-report.json`）：
+验证结果（`office-autopilot-screenshots/verify-report.json`，脚本同时将 3 张新版功能截图发布到 `docs/screenshots/`）：
 
-- **84 项检查全部通过**：三风格 × 浅 / 深 6 组合 token（纸色、圆角、展示字体、48px 网格、极光渐变标题、玻璃 blur(18px)、进度线、主题色 meta）、`localStorage` 刷新恢复、风格 / 主题 / Excel·Word·PPT 子标签滑动指示器对齐、滚动进度线与粘性顶栏、标题、环境自检、无外部链接、11 个示例文件生成并复制到 `downloads/office-autopilot-samples/`、6 个占位符映射、建议文件名含 `{{姓名}}`、批量生成 12 份 DOCX、真实下载 ZIP 并校验包含 12 个按姓名命名的 docx、Excel 合并 19 行、Excel 分组汇总报表、Word 预览替换 14 处、执行替换并下载 ZIP、文档检查识别占位符与问题、PPT 蓝图生成 7 页并下载合法 PPTX、工作流演练通过、工作流运行产出 19 个文件、移动端三风格切换与各页面无横向溢出
+- **109 项检查全部通过**：三风格 × 浅 / 深 6 组合 token（纸色、圆角、展示字体、48px 网格、极光渐变标题、玻璃 blur(18px)、进度线、主题色 meta）、`localStorage` 刷新恢复、风格 / 主题 / Excel·Word·PPT·PDF 子标签滑动指示器对齐、滚动进度线与粘性顶栏、标题、环境自检、无外部链接、13 个示例文件生成并复制到 `downloads/office-autopilot-samples/`、6 个占位符映射、建议文件名含 `{{姓名}}`、批量生成 12 份 DOCX、真实下载 ZIP 并校验包含 12 个按姓名命名的 docx、Excel 合并 19 行、Excel 分组汇总报表、Word 预览替换 14 处、执行替换并下载 ZIP、文档检查识别占位符与问题、PPT 蓝图生成 7 页并下载合法 PPTX、**Excel → 图表 PPT 自动识别 3 个数值列 / 预览 5 行 / 生成 5 页条形图并校验 pptx 内含 `ppt/charts/chart*.xml` 原生图表与缓存数值**、**PDF 按页码范围拆分为 2 个文件 ZIP / 中文水印应用到 3 页且下载后可提取「内部资料」/ 提取 2 张表格导出 xlsx / PDF 检查显示页数与逐页文字长度**、**文件夹监控一键预设生成 2 条规则并扫描处理 2 个文件（图表 PPT + 水印 PDF）/ 再次扫描指纹去重（处理 0）/ 后台轮询启停状态切换**、工作流演练通过、工作流运行产出 19 个文件、移动端三风格切换与各页面（含 PDF 工具、文件夹监控、PPT 图表子标签）无横向溢出
 - **0 个 console error**、**0 个 page error**、**0 个失败请求**、**0 个 4xx/5xx 响应**、**0 个外部请求**（完全离线）
 
-截图（`/workspace/projects/office-autopilot-screenshots/`）：
+截图（运行时输出到 `../office-autopilot-screenshots/`，其中 3 张新版功能截图同步保存在仓内 `docs/screenshots/`）：
 
 | 文件 | 内容 |
 |---|---|
@@ -356,16 +443,21 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
 | `05-desktop-excel-merge.png` / `06-desktop-excel-summary.png` | Excel 合并、分组汇总 |
 | `07-desktop-word-replace-preview.png` / `08-desktop-word-inspect.png` | Word 预览替换、文档检查 |
 | `09-desktop-ppt-blueprint.png` | PPT JSON 蓝图生成 |
+| `docs/screenshots/excel-chart-ppt.png` | **v1.1 Excel → 图表 PPT**：预览列 / 图表选项 / 生成结果与核心发现 |
+| `docs/screenshots/pdf-tools.png` | **v1.1 PDF 工具**：中文水印结果（已嵌入系统 CJK 字体）与下载 |
+| `docs/screenshots/folder-watch.png` | **v1.1 文件夹监控**：一键示例扫描结果、规则列表与处理记录 |
 | `10-desktop-workflow-editor.png` / `11-desktop-workflow-dryrun.png` / `12-desktop-workflow-result.png` | 工作流编辑器、演练、运行结果 |
-| `13-mobile-overview.png` / `14-mobile-batch-fill.png` / `15-mobile-workflow.png` | 移动端（390×844）总览、模板批量生成、工作流 |
+| `13-mobile-overview.png` / `14-mobile-batch-fill.png` / `15-mobile-workflow.png` / `16-mobile-pdf.png` / `16-mobile-watch.png` | 移动端（390×844）总览、模板批量生成、工作流、PDF 工具、文件夹监控 |
 | `v2-editorial-light.png` / `v2-hardware-light.png` / `v2-aurora-dark.png` | v2 设计系统三风格总览对照（社论浅色 / 工程手册浅色 / 极光深色） |
 | `v2-batch-fill-hardware.png` / `v2-mobile-editorial.png` | v2 工程手册风批量生成结果、移动端社论风总览 |
+
+> 仓库内仅保留用于 README 展示的 `docs/screenshots/` 图片；完整 25 张验证截图与 `verify-report.json` 位于运行脚本时的 `--out-dir`（默认 `../office-autopilot-screenshots/`）。
 
 ---
 
 ## 8. 零 AI / 离线 / 隐私
 
-- **无任何 AI / LLM 调用**：没有 API Key、没有云端 SDK、没有模型推理；填充、替换、合并、拆分、清洗、汇总、蓝图排版全部是确定性规则。
+- **无任何 AI / LLM 调用**：没有 API Key、没有云端 SDK、没有模型推理；填充、替换、合并、拆分、清洗、汇总、PDF 处理（含中文水印 / 加密 / 提取）、图表 PPT、文件夹监控与蓝图排版全部是确定性规则。
 - **零外部资源**：前端不引用 Google Fonts / CDN / 统计脚本；`tests/test_web.py` 与 Playwright 均断言页面无外部链接与外部请求。
 - **数据不出本机**：服务器默认绑定 `127.0.0.1`，上传与产物只写入本机 `data/` 目录；不收集遥测。
 - 不使用 Cookie 登录体系，请勿把服务暴露到公网（`--host 0.0.0.0` 需自行评估风险）。
@@ -385,13 +477,16 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
 9. **规模上限**：单次批量生成 5000 行、单次最多处理 60 个文件、单次上传 200 MB、Excel 拆分最多 500 组。
 10. **PPT 蓝图**：表格最多 10 列 × 30 行、KPI 卡片最多 8 个、要点最多 12 条、整份蓝图最多 60 页。
 11. **CSV 编码**：自动尝试 `utf-8-sig` / `utf-8` / `gb18030`，其它编码请先转 UTF-8。
+12. **PDF 工具箱**：不支持扫描件 OCR（只提取 PDF 内已有文字）；表格识别依赖线条或对齐结构，复杂合并单元格可能需人工校对；中文水印依赖系统 CJK 字体，找不到时退回内置 CID 字体（不嵌入字形，显示由阅读器负责）；加密 / 解密需要提供正确密码；不支持数字签名验证。
+13. **Excel → 图表 PPT**：饼图仅使用第一个数值列；不聚合时超过 30 行仅展示前 30 个类别，聚合后超过 30 个类别按主指标降序保留前 30 个（均有 warning）；表格页仅展示前 10 行 + 合计行；图表为 PowerPoint 原生对象，个别旧版阅读器可能显示为简化样式。
+14. **文件夹监控**：仅监控规则目录顶层（不递归子目录），跳过以 `.` / `~$` 开头的临时文件与 `.tmp` / `.part` / `.crdownload`；轮询为 sleep 式（最小间隔 2 秒），不是操作系统的文件系统事件；需要本机服务处于运行状态；同一路径 + 相同 SHA-256 + 相同 mtime 的文件不会重复处理。
 
 ---
 
 ## 10. 第三方与许可
 
 - 本项目基于 [`dream-zjk/officekit`](https://github.com/dream-zjk/officekit)（MIT，© 2026 ZHANG8）扩展，`officekit/` 目录原样收录其核心代码；根目录 `LICENSE` 为 MIT 并保留原版权声明。
-- 依赖库许可：python-docx (MIT)、openpyxl (MIT)、python-pptx (MIT)、Jinja2 (BSD-3-Clause)、docxtpl (LGPL-2.1-only，通过公开 API 调用)、docxcompose (MIT)、lxml (BSD-3-Clause)、Flask (BSD-3-Clause)、Pillow (MIT-CMU)。
+- 依赖库许可：python-docx (MIT)、openpyxl (MIT)、python-pptx (MIT)、Jinja2 (BSD-3-Clause)、docxtpl (LGPL-2.1-only，通过公开 API 调用)、docxcompose (MIT)、lxml (BSD-3-Clause)、Flask (BSD-3-Clause)、Pillow (MIT-CMU)、pypdf (BSD-3-Clause)、reportlab (BSD-3-Clause)、pdfplumber (MIT)、pdfminer.six (MIT)、pypdfium2 / PDFium (Apache-2.0 / BSD-3-Clause)、cryptography (Apache-2.0 / BSD-3-Clause)。
 - 完整声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
 ---
@@ -401,4 +496,6 @@ python scripts/verify_playwright.py --url http://127.0.0.1:8791 \
 **Q：端口被占用？** `python server.py --port 9000` 或 `OAP_PORT=9000 ./start.sh`。
 **Q：数据存在哪里？** 默认 `./data/`（`uploads/`、`outputs/`、`recipes/`、`samples/`、`jobs.json`），可随时删除或通过 `--data-dir` 指定。
 **Q：如何卸载？** 删除目录即可；程序不会写入系统其它位置（`pip install` 的依赖除外）。
-**Q：PDF 转换不可用？** 安装 LibreOffice 后重启服务；或在 `OAP_SOFFICE` 环境变量指定 `soffice` 可执行文件路径。其余功能不受影响。
+**Q：PDF 转换不可用？** 安装 LibreOffice 后重启服务；或在 `OAP_SOFFICE` 环境变量指定 `soffice` 可执行文件路径。PDF 工具箱、Excel → 图表 PPT、文件夹监控等其余功能不受影响。
+**Q：PDF 中文水印字体怎么指定？** 优先自动查找系统 CJK 字体（文泉驿 / Noto CJK / PingFang / 微软雅黑等）；可用环境变量 `OAP_CJK_FONT=/path/to/font.ttf`（或 `.ttc`）指定，`doctor` 会显示当前水印字体与是否嵌入。
+**Q：监控规则去哪里了？** 保存在数据目录 `data/watchers.json`（已处理指纹 `watch_state.json`、最近 100 条事件 `watch_history.json`），Web 「08 文件夹监控」与 `cli.py watch list` 均可查看。

@@ -8,6 +8,10 @@ docxcompose>=1.4.0
 lxml>=4.9.0
 Flask>=3.0.0
 Pillow>=10.0.0
+# v1.1 PDF 工具箱（纯本地，无需 LibreOffice）
+pypdf>=4.0.0
+reportlab>=4.0.0
+pdfplumber>=0.10.0
 
 # 测试与端到端验证（可选，仅开发时需要）
 pytest>=7.0.0
