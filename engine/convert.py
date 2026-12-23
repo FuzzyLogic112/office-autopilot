@@ -19,8 +19,17 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
+from xml.sax.saxutils import escape as _xml_escape
 
 from .util import EngineError, ValidationError
+
+# macOS headless LibreOffice 常见的中文字体名（Windows / Office 文档常用）
+_DARWIN_CJK_FONT_SUBSTITUTES = (
+    "Microsoft YaHei", "微软雅黑", "SimSun", "宋体", "NSimSun", "新宋体",
+    "SimHei", "黑体", "DengXian", "等线", "KaiTi", "楷体", "FangSong", "仿宋",
+    "Microsoft JhengHei", "微软正黑体",
+)
+_CJK_FONT_FAMILY = "WenQuanYi Zen Hei"
 
 PDFABLE_EXT = (".docx", ".xlsx", ".pptx", ".doc", ".xls", ".ppt", ".odt", ".ods", ".odp", ".csv", ".txt")
 
@@ -118,6 +127,117 @@ def _soffice_env(exe: str) -> Dict[str, str]:
         env.setdefault("APPIMAGE_EXTRACT_AND_RUN", "1")
         env.setdefault("APPIMAGE_EXTRACT_AND_RUN_TMPDIR", tempfile.gettempdir())
     return env
+
+
+def _find_bundled_cjk_font() -> Optional[Path]:
+    """定位随程序分发的内置中文字体 wqy-zenhei.ttc（_MEIPASS / 可执行文件目录 / 仓库 assets）。"""
+    for base in _runtime_base_dirs():
+        p = base / "assets" / "fonts" / "wqy-zenhei.ttc"
+        try:
+            if p.is_file():
+                return p
+        except OSError:
+            continue
+    return None
+
+
+def _darwin_font_dirs(exe: str) -> List[Path]:
+    """macOS 下让 headless LibreOffice 能找到内置字体与系统字体的目录列表。"""
+    dirs: List[Path] = []
+
+    def _add(p: Path) -> None:
+        try:
+            rp = p.resolve()
+        except Exception:
+            rp = p
+        if rp.is_dir() and rp not in dirs:
+            dirs.append(rp)
+
+    exe_p = Path(exe)
+    # LibreOffice.app/Contents/MacOS/soffice -> Contents/Resources/fonts/truetype
+    _add(exe_p.parent.parent / "Resources" / "fonts" / "truetype")
+    _add(exe_p.parent.parent / "Resources" / "fonts")
+    # vendor/libreoffice/program/soffice -> vendor/libreoffice/share/fonts/truetype
+    _add(exe_p.parent.parent / "share" / "fonts" / "truetype")
+    _add(exe_p.parent.parent / "share" / "fonts")
+    font = _find_bundled_cjk_font()
+    if font is not None:
+        _add(font.parent)
+    for c in ("/System/Library/Fonts", "/System/Library/Fonts/Supplemental",
+              "/Library/Fonts", str(Path.home() / "Library" / "Fonts")):
+        _add(Path(c))
+    return dirs
+
+
+def _prepare_lo_font_profile(profile_dir: Path, env: Dict[str, str], exe: str) -> None:
+    """macOS：把常见中文字体强制替换为内置文泉驿正黑（并配置 fontconfig 目录）。
+
+    背景：macOS 上 LibreOffice headless 对缺失的 Microsoft YaHei 等字体会回退到系统字体，
+    部分系统粗体字体的 PDF ToUnicode 映射异常（例如“录用通知书”被提取为“录 录 录 录 录”）。
+    这里在每次转换的临时用户配置中写入字体替换表，并生成临时 fontconfig，
+    确保常规体与粗体标题都稳定使用随包内置的 WenQuanYi Zen Hei（与 Linux 行为一致）。
+    其它平台不做处理（Windows 已有微软雅黑，Linux 由 fontconfig 选中内置字体）。
+    """
+    if platform.system() != "Darwin":
+        return
+    try:
+        user_dir = profile_dir / "user"
+        user_dir.mkdir(parents=True, exist_ok=True)
+        items = [
+            '<item oor:path="/org.openoffice.Office.Common/Font/Substitution">'
+            '<prop oor:name="Replacement" oor:op="fuse"><value>true</value></prop></item>'
+        ]
+        for i, fam in enumerate(_DARWIN_CJK_FONT_SUBSTITUTES):
+            items.append(
+                '<item oor:path="/org.openoffice.Office.Common/Font/Substitution/FontPairs">'
+                f'<node oor:name="_{i}" oor:op="replace">'
+                '<prop oor:name="Always" oor:op="fuse"><value>true</value></prop>'
+                '<prop oor:name="OnScreenOnly" oor:op="fuse"><value>false</value></prop>'
+                f'<prop oor:name="ReplaceFont" oor:op="fuse"><value>{_xml_escape(fam)}</value></prop>'
+                f'<prop oor:name="SubstituteFont" oor:op="fuse"><value>{_xml_escape(_CJK_FONT_FAMILY)}</value></prop>'
+                '</node></item>'
+            )
+        xcu = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
+            'xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
+            + "\n".join(items) + "\n</oor:items>\n"
+        )
+        (user_dir / "registrymodifications.xcu").write_text(xcu, encoding="utf-8")
+
+        dirs = _darwin_font_dirs(exe)
+        if not dirs:
+            return
+        cache = profile_dir / "fontconfig-cache"
+        cache.mkdir(parents=True, exist_ok=True)
+        parts = ['<?xml version="1.0"?>',
+                 '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">',
+                 "<fontconfig>"]
+        for d in dirs:
+            parts.append(f"  <dir>{_xml_escape(str(d))}</dir>")
+        parts.append(f"  <cachedir>{_xml_escape(str(cache))}</cachedir>")
+        for fam in _DARWIN_CJK_FONT_SUBSTITUTES:
+            parts.append(
+                '  <match target="pattern">'
+                f'<test qual="any" name="family"><string>{_xml_escape(fam)}</string></test>'
+                f'<edit name="family" mode="assign" binding="strong"><string>{_xml_escape(_CJK_FONT_FAMILY)}</string></edit>'
+                "</match>"
+            )
+        parts.append("</fontconfig>")
+        conf_path = profile_dir / "fonts.conf"
+        conf_path.write_text("\n".join(parts) + "\n", encoding="utf-8")
+        env["FONTCONFIG_FILE"] = str(conf_path)
+        env["FONTCONFIG_PATH"] = str(profile_dir)
+        bundled_dirs = [str(d) for d in dirs
+                        if "LibreOffice" in str(d) or "libreoffice" in str(d) or "assets" in str(d)]
+        if bundled_dirs:
+            fp = os.pathsep.join(bundled_dirs)
+            env["SAL_FONTPATH"] = fp
+            env["SAL_PRIVATE_FONTPATH"] = fp
+    except Exception:
+        # 字体增强失败不影响主流程，照常尝试转换
+        pass
 
 
 def find_soffice_info() -> Dict[str, Any]:
@@ -243,6 +363,7 @@ def convert_to_pdf(inputs: "Sequence[str | Path] | str | Path", out_dir: "str | 
     out.mkdir(parents=True, exist_ok=True)
     results: List[Dict[str, Any]] = []
     profile_dir = Path(tempfile.mkdtemp(prefix="oap_lo_profile_"))
+    _prepare_lo_font_profile(profile_dir, proc_env, exe)
     try:
         for p in paths:
             target = out / (p.stem + ".pdf")

@@ -250,3 +250,57 @@ exit 0
     assert (tmp_path / "out" / "a.pdf").read_bytes() == b"%PDF-1.4 fake"
     ld = log.read_text(encoding="utf-8").strip()
     assert str(lib.resolve()) in ld and str(prog.resolve()) in ld
+
+
+# ---------------------------------------------------------------------------
+# v1.1.2：macOS 中文字体替换配置（避免粗体标题提取为「录 录 录 录 录」）
+# ---------------------------------------------------------------------------
+def test_prepare_lo_font_profile_darwin_writes_substitution(monkeypatch, tmp_path):
+    import engine.convert as cv
+
+    stage = tmp_path / "stage"
+    app = stage / "vendor" / "LibreOffice.app"
+    exe = app / "Contents" / "MacOS" / "soffice"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("#!/bin/sh\n")
+    ft = app / "Contents" / "Resources" / "fonts" / "truetype"
+    ft.mkdir(parents=True)
+    fonts_dir = stage / "assets" / "fonts"
+    fonts_dir.mkdir(parents=True)
+    (fonts_dir / "wqy-zenhei.ttc").write_bytes(b"fake-font")
+
+    monkeypatch.setattr(cv.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cv, "_runtime_base_dirs", lambda: [stage])
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    env = {}
+    cv._prepare_lo_font_profile(profile, env, str(exe))
+
+    xcu = (profile / "user" / "registrymodifications.xcu").read_text(encoding="utf-8")
+    assert 'oor:name="Replacement"' in xcu and "<value>true</value>" in xcu
+    assert 'oor:name="ReplaceFont"' in xcu and "<value>Microsoft YaHei</value>" in xcu
+    assert "<value>WenQuanYi Zen Hei</value>" in xcu
+    assert 'oor:name="Always"' in xcu and 'oor:name="OnScreenOnly"' in xcu
+    assert "SimSun" in xcu and "宋体" in xcu
+
+    conf_path = Path(env["FONTCONFIG_FILE"])
+    assert conf_path.is_file() and env["FONTCONFIG_PATH"] == str(profile)
+    conf = conf_path.read_text(encoding="utf-8")
+    assert str(ft.resolve()) in conf and str(fonts_dir.resolve()) in conf
+    assert "<string>Microsoft YaHei</string>" in conf
+    assert '<edit name="family" mode="assign" binding="strong">' in conf
+    assert "WenQuanYi Zen Hei" in conf
+    assert "Resources/fonts/truetype" in env["SAL_FONTPATH"] and "assets/fonts" in env["SAL_FONTPATH"]
+    assert env["SAL_PRIVATE_FONTPATH"] == env["SAL_FONTPATH"]
+
+
+def test_prepare_lo_font_profile_noop_on_other_platforms(monkeypatch, tmp_path):
+    import engine.convert as cv
+
+    monkeypatch.setattr(cv.platform, "system", lambda: "Linux")
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    env = {}
+    cv._prepare_lo_font_profile(profile, env, "/usr/bin/soffice")
+    assert not (profile / "user").exists()
+    assert env == {}

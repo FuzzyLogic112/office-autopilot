@@ -252,3 +252,89 @@ def test_excel_summary_auto_metrics_and_errors(samples, tmp_path):
     assert res2["metrics"][0]["label"] == "最高月薪"
     ws = load_workbook(str(out))["分组汇总"]
     assert ws["B2"].value == "最高月薪"
+
+
+# ---------------------------------------------------------------------------
+# v1.1.2：百分比 / 比率列 avg 精度（D2）与指标说明页打印排版（D4）
+# ---------------------------------------------------------------------------
+def _make_ratio_workbook(path):
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["大区", "毛利率", "回款率", "工时", "销售额"])
+    data = [
+        ("华东", 0.185, 0.50, 4, 12800.5), ("华东", 0.220, 0.60, 5, 28600),
+        ("华东", 0.158, 0.55, 4, 9450), ("华东", 0.265, 0.45, 5, 31200.75),
+        ("华东", 0.200, 0.40, 4, 18300),
+        ("华南", 0.195, 0.50, 3, 22400), ("华南", 0.175, 0.55, 4, 15800.5),
+        ("华南", 0.140, 0.60, 4, 7200), ("华南", 0.235, 0.45, 5, 27650.25),
+        ("华南", 0.160, 0.40, 4, 6900),
+        ("华北", 0.245, 0.65, 5, 38500), ("华北", 0.180, 0.55, 4, 13750),
+        ("华北", 0.210, 0.60, 4, 21100), ("华北", 0.245, 0.55, 5, 29900.5),
+    ]
+    for r_i, row in enumerate(data, start=2):
+        for c_i, v in enumerate(row, start=1):
+            cell = ws.cell(row=r_i, column=c_i, value=v)
+            if c_i == 2:
+                cell.number_format = "0.0%"   # 源格式带 %
+            elif c_i == 3 and r_i == 2:
+                pass  # 回款率故意用 General 格式（靠 0–1 数值区间识别）
+            elif c_i == 4:
+                cell.number_format = "#,##0.##"
+    wb.save(str(path))
+    return path
+
+
+def test_excel_summary_ratio_avg_precision_and_percent_format(tmp_path):
+    """D2：毛利率（源格式 0.0%）与 0–1 小数比率列的平均保留 4+ 位精度并显示为 0.00%。"""
+    src = _make_ratio_workbook(tmp_path / "sales.xlsx")
+    out = tmp_path / "summary.xlsx"
+    res = ex.excel_summary([src], out, group_by="大区",
+                           metrics=["毛利率:avg", "回款率:avg", "工时:avg", "销售额:sum"])
+    assert [m["label"] for m in res["metrics"]] == ["毛利率平均", "回款率平均", "工时平均", "销售额合计"]
+    wb = load_workbook(str(out))
+    ws = wb["分组汇总"]
+    rows = {r[0].value: r for r in ws.iter_rows(min_row=3, max_row=6)}
+    assert list(rows) == ["华东", "华南", "华北", "合计"]
+
+    hn, hz, hb, total = rows["华东"], rows["华南"], rows["华北"], rows["合计"]
+    # 毛利率平均：精确到 4 位以上，格式 0.00%
+    assert hn[1].value == pytest.approx(0.2056, abs=1e-6) and hn[1].number_format == "0.00%"
+    assert hz[1].value == pytest.approx(0.181, abs=1e-6) and hz[1].number_format == "0.00%"
+    assert hb[1].value == pytest.approx(0.22, abs=1e-6) and hb[1].number_format == "0.00%"
+    assert total[1].value == pytest.approx(0.200929, abs=1e-6) and total[1].number_format == "0.00%"
+    # 视觉呈现：20.56% / 18.10% / 22.00% / 20.09%（而不是旧的 0.21 / 0.18 / 0.22 / 0.20）
+    assert f"{hn[1].value:.2%}" == "20.56%"
+    assert f"{hz[1].value:.2%}" == "18.10%"
+    assert f"{hb[1].value:.2%}" == "22.00%"
+    assert f"{total[1].value:.2%}" == "20.09%"
+    # 回款率（General 格式、0–1 区间）同样识别为比率列
+    assert hn[2].value == pytest.approx(0.50, abs=1e-6) and hn[2].number_format == "0.00%"
+    assert total[2].value == pytest.approx(0.525, abs=1e-6) and total[2].number_format == "0.00%"
+    # 普通数值列 avg 仍按 2 位小数、#,##0.00 显示
+    assert hn[3].value == pytest.approx(4.4, abs=1e-9) and hn[3].number_format == "#,##0.00"
+    assert total[4].number_format == "#,##0.00"
+
+
+def test_excel_summary_notes_sheet_layout_fits_page_width(tmp_path):
+    """D4：指标说明页 B 列宽收窄为 45、自动换行并启用 fitToWidth=1。"""
+    src = _make_ratio_workbook(tmp_path / "sales.xlsx")
+    out = tmp_path / "summary.xlsx"
+    ex.excel_summary([src], out, group_by="大区", metrics=["毛利率:avg", "销售额:sum"])
+    wb = load_workbook(str(out))
+    ws2 = wb["指标说明"]
+    assert ws2.column_dimensions["A"].width == 14
+    assert ws2.column_dimensions["B"].width == 45
+    b_cell = ws2.cell(row=2, column=2)
+    assert b_cell.alignment.wrap_text is True
+    assert b_cell.alignment.vertical == "top"
+    psu = ws2.sheet_properties.pageSetUpPr
+    assert psu is not None and psu.fitToPage is True
+    assert ws2.page_setup.fitToWidth == 1
+    assert ws2.page_setup.fitToHeight == 0
+    ws = wb["分组汇总"]
+    assert ws.sheet_properties.pageSetUpPr.fitToPage is True and ws.page_setup.fitToWidth == 1
+    # 指标说明行内容完整
+    notes = {row[0].value: row[1].value for row in ws2.iter_rows(min_row=2, max_row=7)}
+    assert notes["分组列"] == "大区"
+    assert "毛利率平均" in notes["指标"] and "销售额合计" in notes["指标"]
+    assert "WenQuanYi" not in str(notes)  # 基础健全性

@@ -17,6 +17,13 @@
 - 纯 Python 引擎（`engine/`），可直接作为库调用
 - 基于开源项目 [`dream-zjk/officekit`](https://github.com/dream-zjk/officekit)（MIT）二次开发，许可证与依赖声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 
+**v1.1.2 修复与打磨**
+
+- 📦 **打包补全 `docxcompose` 模板**：PyInstaller spec 增加 `collect_data_files("docxcompose")`，冻结版 `word merge` 不再因缺少 `templates/*.xml` 回退基础合并（补回「合并后提取图片 = 2 张」）。
+- 📊 **百分比 / 比率列汇总精度**：`excel summary` 的 `avg` 识别百分比格式（如 `0.0%`）与 0–1 小数比率列，保留 6 位小数精度并以 `0.00%` 显示（毛利率平均 = 20.56% / 18.10% / 22.00% / 20.09%，不再显示 `0.21`）；「指标说明」工作表 B 列收窄为 45 并自动换行 + 按页宽缩放，导出 PDF 不再横向拆页。
+- 📈 **图表配色与双轴**：`ppt from-excel` 图表系列改用高对比度辅色（第二个系列不再是近似深绿）；多系列数值量级相差超过 10 倍时，小量级系列自动切换为右侧次坐标轴折线（原生可编辑组合图，如销售额柱 + 订单数折线）。
+- 🍎 **CI 与 macOS 中文渲染**：Windows 便携版 LibreOffice 改用 `curl.exe --retry 5` 下载避免大文件 EOF/卡死；macOS 把内置文泉驿正黑放入 `LibreOffice.app/Contents/Resources/fonts/truetype/`，`convert-to-pdf` 在 macOS 上通过临时字体替换表 / fontconfig 把微软雅黑等常见中文字体映射到内置字体，修复粗体标题提取为「录 录 录 录 录」的问题。
+
 **v1.1.1 新增（真正零安装）**
 
 - 🔤 **内置开源中文字体（文泉驿正黑 `assets/fonts/wqy-zenhei.ttc`）**：随仓库与可执行文件一起分发，PDF 中文水印在裸 Windows / macOS / Linux 上也能稳定渲染并嵌入字形，不依赖任何系统字体；PyInstaller 打包时进入 `_MEIPASS/assets/fonts/`。
@@ -415,10 +422,10 @@ python cli.py serve --port 8765
 
 ## 7. 测试与验证
 
-### 7.1 pytest（154 个测试全部通过）
+### 7.1 pytest（163 个测试全部通过）
 
 ```bash
-python -m pytest -q          # 154 passed（v1.0 原有 104 个 + v1.1 新增 43 个 + v1.1.1 新增 7 个）
+python -m pytest -q          # 163 passed（v1.0 原有 104 个 + v1.1 新增 43 个 + v1.1.1 新增 7 个 + v1.1.2 新增 9 个）
 ```
 
 覆盖：`engine/util.py`（格式化、清洗、ZIP、AtomicDir / AtomicBatch 回滚，含替换中途失败恢复）、`inspect`（docx/pptx/xlsx/csv/pdf、损坏文件、占位符扫描）、

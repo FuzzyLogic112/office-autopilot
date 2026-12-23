@@ -98,7 +98,7 @@ def test_overview_open_box_friendly_doctor_ui(app_env):
     assert "<details" in html and "<summary>" in html
     assert 'class="ready-banner"' in html and 'id="doctor-friendly"' in html
     assert "已内置中文字体" in html or "内置中文字体" in html
-    assert "v1.1.1" in html
+    assert "v1.1.2" in html
     js = c.get("/static/app.js").get_data(as_text=True)
     assert "全部功能（含 Word/Excel/PPT 转 PDF）均已内置，打开即用" in js
     assert "已内置中文字体" in js and "已内置便携版 LibreOffice" in js

@@ -16,8 +16,9 @@ import datetime as _dt
 import math
 import os
 import re
+from copy import deepcopy
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -25,6 +26,8 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import nsdecls, qn
 from pptx.util import Inches, Pt
 
 from . import excel_tools as ex
@@ -54,12 +57,15 @@ CHART_TYPES = {
 
 AGG_LABELS = {"sum": "求和", "avg": "平均", "count": "计数"}
 
-# 每个主题的图表调色板（与演示文稿主题一致，主色在前）
+# 每个主题的图表调色板：主色在前，后续系列用高对比度辅色（避免相邻系列同为近似深绿难以分辨）
 CHART_PALETTES: Dict[str, List[str]] = {
-    "slate": ["1B4332", "2D6A4F", "D9A441", "52B788", "8FA98F", "A3322A"],
-    "warm": ["9A4A1C", "B4690E", "E3B374", "C97B4A", "8C6239", "A3322A"],
-    "mono": ["161616", "3A3A3A", "6B6B6B", "9E9E9E", "C7C7C7", "0F0F0F"],
+    "slate": ["1B4332", "D97706", "2563EB", "DC2626", "7C3AED", "0D9488"],
+    "warm": ["9A3412", "1D4ED8", "D97706", "0F766E", "7C3AED", "BE123C"],
+    "mono": ["161616", "D97706", "2563EB", "DC2626", "7C3AED", "0D9488"],
 }
+
+# 多个系列数值量级相差超过该倍数时，次系列改用右侧次坐标轴
+_SECONDARY_SCALE_RATIO = 10.0
 
 _NUM_HINT_RE = re.compile(r"(销售|收入|金额|订单|数量|利润|成本|价格|单价|营收|支出|费用|人数|总数|合计|总计|完成|目标|得分|分数|工时|月薪|工资|预算|客户|回款|余额)")
 
@@ -340,6 +346,162 @@ def _add_kpi_slide(prs, blank, theme, stats, series, aggregate, total_rows, cat_
     return slide
 
 
+def _split_secondary_series(series: Sequence[Dict[str, Any]]) -> Tuple[List[int], List[int]]:
+    """把数值量级与第一系列相差超过 10 倍的系列分到次坐标轴（右侧 Y 轴）。"""
+    if len(series) <= 1:
+        return list(range(len(series))), []
+    primary_max = max((abs(v) for v in series[0]["values"]), default=0.0)
+    primary: List[int] = [0]
+    secondary: List[int] = []
+    for i in range(1, len(series)):
+        m = max((abs(v) for v in series[i]["values"]), default=0.0)
+        if primary_max > 0 and m > 0 and (
+            m / primary_max > _SECONDARY_SCALE_RATIO or primary_max / m > _SECONDARY_SCALE_RATIO
+        ):
+            secondary.append(i)
+        else:
+            primary.append(i)
+    return primary, secondary
+
+
+def _set_child_val(parent, tag: str, val: str) -> None:
+    el = parent.find(qn(tag))
+    if el is None:
+        el = parent.makeelement(qn(tag), {})
+        parent.append(el)
+    el.set("val", val)
+
+
+def _set_axis_crosses(axis_el, val: str = "max") -> None:
+    """就地设置轴交叉位置（保持 OOXML 子元素顺序合法）。"""
+    for x in axis_el.findall(qn("c:crossesAt")):
+        axis_el.remove(x)
+    crosses = axis_el.find(qn("c:crosses"))
+    if crosses is None:
+        cross_ax = axis_el.find(qn("c:crossAx"))
+        crosses = axis_el.makeelement(qn("c:crosses"), {})
+        if cross_ax is not None:
+            cross_ax.addnext(crosses)
+        else:
+            axis_el.append(crosses)
+    crosses.set("val", val)
+
+
+def _convert_bar_ser_to_line(ser_el, color_hex: str) -> None:
+    """把柱形系列的 c:ser 元素改成折线系列格式（线色 + 圆形数据点标记）。"""
+    spPr = ser_el.find(qn("c:spPr"))
+    if spPr is None:
+        spPr = ser_el.makeelement(qn("c:spPr"), {})
+        tx = ser_el.find(qn("c:tx"))
+        if tx is not None:
+            tx.addnext(spPr)
+        else:
+            ser_el.insert(0, spPr)
+    for child in list(spPr):
+        spPr.remove(child)
+    ln = spPr.makeelement(qn("a:ln"), {"w": "28575"})
+    sf = ln.makeelement(qn("a:solidFill"), {})
+    sf.append(sf.makeelement(qn("a:srgbClr"), {"val": color_hex}))
+    ln.append(sf)
+    spPr.append(ln)
+    for tag in ("c:invertIfNegative", "c:shape", "c:pictureOptions", "c:marker"):
+        for x in ser_el.findall(qn(tag)):
+            ser_el.remove(x)
+    marker = parse_xml(
+        f'<c:marker {nsdecls("c", "a")}>'
+        '<c:symbol val="circle"/><c:size val="7"/>'
+        f'<c:spPr><a:solidFill><a:srgbClr val="{color_hex}"/></a:solidFill>'
+        '<a:ln w="9525"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr>'
+        '</c:marker>'
+    )
+    spPr.addnext(marker)
+
+
+def _apply_secondary_axis(chart, series: Sequence[Dict[str, Any]], palette: Sequence[str]) -> bool:
+    """当存在量级相差 >10× 的系列时，把它们放到右侧次坐标轴（折线组合图，原生可编辑）。"""
+    if len(series) <= 1:
+        return False
+    _primary_idx, secondary_idx = _split_secondary_series(series)
+    if not secondary_idx:
+        return False
+    try:
+        plot_area = chart._chartSpace.chart.plotArea
+        prim_chart_el = chart.plots[0]._element
+        ser_els = prim_chart_el.findall(qn("c:ser"))
+        if len(ser_els) != len(series):
+            return False
+        prim_cat = plot_area.find(qn("c:catAx"))
+        prim_val = plot_area.find(qn("c:valAx"))
+        if prim_cat is None or prim_val is None:
+            return False
+        used_ids: List[int] = []
+        for x in plot_area.iter(qn("c:axId")):
+            v = x.get("val") or ""
+            if v.lstrip("-").isdigit():
+                used_ids.append(int(v))
+        next_id = max(used_ids + [0]) + 1
+        sec_cat_id, sec_val_id = str(next_id), str(next_id + 1)
+
+        # 1) 次坐标轴系列用折线图组（c:lineChart）：柱状主系列 + 折线次系列是标准双轴组合图，
+        #    不会像「两个柱状图组」那样在同一类别槽里互相遮挡。
+        sec_chart_el = parse_xml(
+            f'<c:lineChart {nsdecls("c", "a")}>'
+            '<c:grouping val="standard"/>'
+            '<c:varyColors val="0"/>'
+            '</c:lineChart>'
+        )
+        for k in secondary_idx:
+            ser_el = ser_els[k]
+            prim_chart_el.remove(ser_el)
+            _convert_bar_ser_to_line(ser_el, palette[k % len(palette)])
+            sec_chart_el.append(ser_el)
+        sec_vals = [v for k in secondary_idx for v in series[k]["values"]]
+        prim_dlbls = prim_chart_el.find(qn("c:dLbls"))
+        if prim_dlbls is not None:
+            sec_dlbls = deepcopy(prim_dlbls)
+            nf = sec_dlbls.find(qn("c:numFmt"))
+            if nf is not None:
+                nf.set("formatCode", _num_format(sec_vals))
+                nf.set("sourceLinked", "0")
+            pos = sec_dlbls.find(qn("c:dLblPos"))
+            if pos is not None:
+                pos.set("val", "t")
+            sec_chart_el.append(sec_dlbls)
+        sec_chart_el.append(parse_xml(f'<c:marker {nsdecls("c")} val="1"/>'))
+        sec_chart_el.append(parse_xml(f'<c:smooth {nsdecls("c")} val="0"/>'))
+        for ax_id in (sec_cat_id, sec_val_id):
+            sec_chart_el.append(sec_chart_el.makeelement(qn("c:axId"), {"val": ax_id}))
+
+        # 2) 右侧次数值轴 + 隐藏的次类别轴（不重复显示类别标签、不画次网格线）
+        sec_cat = deepcopy(prim_cat)
+        _set_child_val(sec_cat, "c:axId", sec_cat_id)
+        _set_child_val(sec_cat, "c:crossAx", sec_val_id)
+        _set_child_val(sec_cat, "c:delete", "1")
+        _set_child_val(sec_cat, "c:axPos", "b")
+        _set_child_val(sec_cat, "c:tickLblPos", "none")
+        _set_axis_crosses(sec_cat, "max")
+
+        sec_val = deepcopy(prim_val)
+        _set_child_val(sec_val, "c:axId", sec_val_id)
+        _set_child_val(sec_val, "c:crossAx", sec_cat_id)
+        _set_child_val(sec_val, "c:axPos", "r")
+        _set_child_val(sec_val, "c:delete", "0")
+        for x in sec_val.findall(qn("c:majorGridlines")):
+            sec_val.remove(x)
+        nf = sec_val.find(qn("c:numFmt"))
+        if nf is not None:
+            nf.set("formatCode", _num_format(sec_vals))
+            nf.set("sourceLinked", "0")
+        _set_axis_crosses(sec_val, "max")
+
+        plot_area.append(sec_chart_el)
+        plot_area.append(sec_cat)
+        plot_area.append(sec_val)
+        return True
+    except Exception:
+        return False
+
+
 def _style_chart(chart, chart_type: str, theme: Dict[str, str], palette: List[str],
                  title: str, categories: List[str], series: List[Dict[str, Any]]) -> None:
     chart.has_title = True
@@ -479,6 +641,7 @@ def _add_chart_slide(prs, blank, theme, chart_type: str, categories, series,
                                     Inches(cx), Inches(cy), chart_data)
     chart = gframe.chart
     _style_chart(chart, chart_type, theme, palette, chart_title, categories, plot_series)
+    sec_used = chart_type != "pie" and _apply_secondary_axis(chart, plot_series, palette)
     # 图表区域：白底 + 细边框，贴近页面主题
     try:
         chart.format.fill.solid()
@@ -491,7 +654,8 @@ def _add_chart_slide(prs, blank, theme, chart_type: str, categories, series,
     try:
         note = (f"数据口径：{'按「' + cat_col + '」' + AGG_LABELS.get(aggregate or '', '原始明细') if aggregate else '原始明细（未聚合）'}；"
                 f"系列：{'、'.join(s['name'] for s in plot_series)}；类别数：{len(categories)}。"
-                "本图表为 PowerPoint 原生图表，可右键「编辑数据」修改。")
+                + ("量级相差超过 10 倍的系列已放到右侧次坐标轴。" if sec_used else "")
+                + "本图表为 PowerPoint 原生图表，可右键「编辑数据」修改。")
         slide.notes_slide.notes_text_frame.text = note
     except Exception:
         pass
@@ -695,7 +859,20 @@ def generate_chart_ppt(source: "str | Path", out_path: "str | Path",
     deck_subtitle = str(subtitle if subtitle is not None else preview["suggested"]["subtitle"]).strip()
     agg_label = AGG_LABELS.get(aggregate_norm or "", "原始明细")
     chart_title = f"{stats['primary']} · 按「{category_column}」{agg_label if aggregate_norm else '分布'}"
-    chart_subtitle = "系列：" + "、".join(s["name"] for s in series) + f" · 共 {len(categories)} 个数据点"
+    sec_idx: List[int] = []
+    if chart_type != "pie":
+        _p_idx, sec_idx = _split_secondary_series(series)
+        if sec_idx:
+            warnings.append(
+                "系列数值量级相差超过 10 倍：「" + "、".join(series[i]["name"] for i in sec_idx)
+                + "」已使用右侧次坐标轴显示"
+            )
+    if sec_idx:
+        chart_subtitle = "系列：" + "、".join(
+            f"{s['name']}（{'右轴' if i in sec_idx else '左轴'}）" for i, s in enumerate(series)
+        ) + f" · 共 {len(categories)} 个数据点"
+    else:
+        chart_subtitle = "系列：" + "、".join(s["name"] for s in series) + f" · 共 {len(categories)} 个数据点"
     if len(categories) > 6:
         chart_subtitle += " · 图表为 PowerPoint 原生可编辑图表"
 

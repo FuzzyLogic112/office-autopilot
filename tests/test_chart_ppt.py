@@ -289,3 +289,62 @@ def test_cli_ppt_from_excel(capsys, samples, tmp_path):
     code, p = run_json(capsys, ["ppt", "from-excel", "-i", str(tmp_path / "nope.xlsx"),
                                 "-o", str(tmp_path / "x.pptx"), "--json"])
     assert code == 1 and p["error"]["code"] == "file_not_found"
+
+
+# ---------------------------------------------------------------------------
+# v1.1.2：系列高对比配色 + 量级悬殊系列双轴（O1）
+# ---------------------------------------------------------------------------
+def test_chart_palettes_high_contrast():
+    def _rgb_dist(a, b):
+        return sum((int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) ** 2 for i in (0, 2, 4)) ** 0.5
+
+    for name, pal in cp.CHART_PALETTES.items():
+        colors = [c.upper() for c in pal]
+        assert len(set(colors)) == len(colors), name
+        # 相邻系列必须有明显色差（旧版 1B4332 与 2D6A4F 两个深绿 RGB 距离仅 ~52）
+        for a, b in zip(colors, colors[1:]):
+            assert _rgb_dist(a, b) >= 120, f"{name}: {a} vs {b} = {_rgb_dist(a, b):.0f}"
+        assert _rgb_dist(colors[0], colors[1]) >= 160, f"{name}: {colors[:2]}"
+
+
+def test_secondary_axis_for_disparate_scales(tmp_path):
+    """销售额(≈10 万) 与 订单数(≈5) 量级相差 >10×：订单数应变为右轴折线组合图。"""
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["大区", "销售额", "订单数"])
+    for row in [("华东", 100351.25, 5), ("华南", 79950.75, 5), ("华北", 103250.5, 4)]:
+        ws.append(row)
+    src = tmp_path / "q4.xlsx"
+    wb.save(src)
+    out = tmp_path / "q4.pptx"
+    res = cp.generate_chart_ppt(src, out, category_column="大区", value_columns=["销售额", "订单数"],
+                                chart_type="column", aggregate="sum", theme="slate")
+    assert any("次坐标轴" in w for w in res["warnings"])
+    prs = Presentation(str(out))
+    _, chart = _chart_of(prs)
+    assert len(chart.plots) == 2
+    assert [s.name for s in chart.plots[0].series] == ["销售额"]
+    assert [s.name for s in chart.plots[1].series] == ["订单数"]
+    assert type(chart.plots[1]).__name__ == "LinePlot"
+    assert list(chart.plots[1].series[0].values) == [5.0, 5.0, 4.0]
+    with zipfile.ZipFile(out) as zf:
+        xml = zf.read("ppt/charts/chart1.xml").decode("utf-8")
+    assert "<c:lineChart" in xml and "<c:barChart" in xml
+    assert xml.count("<c:valAx>") == 2 and xml.count("<c:catAx>") == 2
+    assert '<c:axPos val="r"/>' in xml
+    assert xml.count('<c:crosses val="max"/>') >= 2
+    texts = _all_text(prs)
+    assert "销售额（左轴）" in texts and "订单数（右轴）" in texts
+
+
+def test_secondary_axis_not_used_for_comparable_scales(samples, tmp_path):
+    out = tmp_path / "normal.pptx"
+    res = cp.generate_chart_ppt(samples / "月度销售数据.xlsx", out, aggregate="sum", chart_type="column")
+    assert not any("次坐标轴" in w for w in res["warnings"])
+    prs = Presentation(str(out))
+    _, chart = _chart_of(prs)
+    assert len(chart.plots) == 1
+    assert [s.name for s in chart.plots[0].series] == ["销售额", "订单数"]
+    with zipfile.ZipFile(out) as zf:
+        xml = zf.read("ppt/charts/chart1.xml").decode("utf-8")
+    assert "<c:lineChart" not in xml

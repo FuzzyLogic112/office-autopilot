@@ -4,7 +4,7 @@
 # （详见 packaging/README-RELEASE.md）。
 #
 # 触发：
-#   - 推送 v* 标签（例如 v1.1.1）→ 自动构建三端可执行包并创建 GitHub Release
+#   - 推送 v* 标签（例如 v1.1.2）→ 自动构建三端可执行包并创建 GitHub Release
 #   - Actions 页面手动运行（workflow_dispatch）→ 构建并使用指定 tag 发布
 #
 # v1.1.1 起每个平台的安装包都是「真正零安装」：
@@ -23,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "发布标签（例如 v1.1.1）"
+        description: "发布标签（例如 v1.1.2）"
         required: true
-        default: "v1.1.1"
+        default: "v1.1.2"
         type: string
 
 permissions:
@@ -72,7 +72,9 @@ jobs:
           $url = "https://download.documentfoundation.org/libreoffice/stable/$ver/win/x86_64/LibreOffice_${ver}_Win_x86-64.msi"
           $msi = Join-Path $env:RUNNER_TEMP "LibreOffice.msi"
           Write-Host "Downloading $url"
-          Invoke-WebRequest -Uri $url -OutFile $msi
+          # 用 curl.exe 代替 PowerShell Invoke-WebRequest：支持断点重试，避免大文件下载中途 EOF / 卡死
+          curl.exe -fSL --retry 5 --retry-delay 5 -o "$msi" "$url"
+          if ($LASTEXITCODE -ne 0) { throw "curl.exe download failed with exit code $LASTEXITCODE" }
           $extract = Join-Path $env:RUNNER_TEMP "lo_extract"
           New-Item -ItemType Directory -Force -Path $extract | Out-Null
           # 行政解压（msiexec /a）：不需要管理员权限，也不安装到系统
@@ -176,8 +178,11 @@ jobs:
           ditto "$mnt/LibreOffice.app" "vendor/LibreOffice.app"
           hdiutil detach "$mnt" -quiet
           rm -f "$dmg"
-          mkdir -p vendor/LibreOffice.app/Contents/Resources/fonts
-          cp assets/fonts/wqy-zenhei.ttc vendor/LibreOffice.app/Contents/Resources/fonts/ || true
+          # macOS LibreOffice 会扫描 Contents/Resources/fonts/truetype 目录（与 Linux 的 share/fonts/truetype 对应），
+          # 必须把内置中文字体放进 truetype 子目录，否则 headless 转换时找不到它、回退到系统字体。
+          mkdir -p vendor/LibreOffice.app/Contents/Resources/fonts/truetype
+          cp assets/fonts/wqy-zenhei.ttc vendor/LibreOffice.app/Contents/Resources/fonts/truetype/wqy-zenhei.ttc
+          ls -la vendor/LibreOffice.app/Contents/Resources/fonts/truetype/wqy-zenhei.ttc
           vendor/LibreOffice.app/Contents/MacOS/soffice --version
 
       - name: Smoke test (doctor + bundled font + bundled LibreOffice + real convert-pdf)

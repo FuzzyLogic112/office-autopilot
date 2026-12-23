@@ -97,7 +97,9 @@ try:
         except Exception:
             pass
     # PDF 工具箱需要的数据文件（pdfminer 的 CMap、reportlab 的 CID 字体数据）
-    for _pkg in ("pdfminer", "reportlab"):
+    # docxcompose 需要 templates/*.xml（footer/header/custom/numbering/footnotes），
+    # 否则冻结版 word merge 会因缺少模板回退到基础合并并丢失后续文档的图片。
+    for _pkg in ("pdfminer", "reportlab", "docxcompose"):
         try:
             datas += collect_data_files(_pkg)
         except Exception:

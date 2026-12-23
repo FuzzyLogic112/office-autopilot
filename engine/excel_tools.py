@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.properties import PageSetupProperties
 
 from .util import (
     AtomicDir,
@@ -120,7 +121,7 @@ def read_table(path: "str | Path", sheet: Optional[str] = None):
         raw = [r for r in raw if any(str(c).strip() for c in r)]
         if not raw:
             return {"path": str(p), "name": p.name, "columns": [], "rows": [], "total_rows": 0,
-                    "sheets": ["CSV"], "sheet": "CSV"}
+                    "sheets": ["CSV"], "sheet": "CSV", "formats": {}}
         headers = _clean_headers(raw[0])
         rows: List[Dict[str, Any]] = []
         for r in raw[1:]:
@@ -135,7 +136,7 @@ def read_table(path: "str | Path", sheet: Optional[str] = None):
                 d[col] = _convert_csv_value(val) if isinstance(val, str) or val is None else val
             rows.append(d)
         return {"path": str(p), "name": p.name, "columns": headers, "rows": rows,
-                "total_rows": len(rows), "sheets": ["CSV"], "sheet": "CSV"}
+                "total_rows": len(rows), "sheets": ["CSV"], "sheet": "CSV", "formats": {}}
     if ext != ".xlsx":
         raise ValidationError(f"仅支持 .xlsx / .csv：{p.name}", code="unsupported_file_type")
 
@@ -150,12 +151,21 @@ def read_table(path: "str | Path", sheet: Optional[str] = None):
         else:
             if not sheets:
                 return {"path": str(p), "name": p.name, "columns": [], "rows": [], "total_rows": 0,
-                        "sheets": [], "sheet": None}
+                        "sheets": [], "sheet": None, "formats": {}}
             ws = wb.worksheets[0]
             sheet_name = ws.title
         grid: List[List[Any]] = []
-        for row in ws.iter_rows(values_only=True):
-            grid.append(list(row))
+        fmt_votes: Dict[int, Dict[str, int]] = {}
+        for row in ws.iter_rows():
+            vals: List[Any] = []
+            for ci, cell in enumerate(row):
+                vals.append(cell.value)
+                nf = getattr(cell, "number_format", None)
+                if (nf and nf != "General"
+                        and isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool)):
+                    votes = fmt_votes.setdefault(ci, {})
+                    votes[nf] = votes.get(nf, 0) + 1
+            grid.append(vals)
     finally:
         wb.close()
 
@@ -164,7 +174,7 @@ def read_table(path: "str | Path", sheet: Optional[str] = None):
         grid.pop()
     if not grid:
         return {"path": str(p), "name": p.name, "columns": [], "rows": [], "total_rows": 0,
-                "sheets": sheets, "sheet": sheet_name}
+                "sheets": sheets, "sheet": sheet_name, "formats": {}}
     header_raw = grid[0]
     headers = _clean_headers(header_raw)
     width = len(headers)
@@ -180,8 +190,13 @@ def read_table(path: "str | Path", sheet: Optional[str] = None):
         for j, col in enumerate(headers):
             d[col] = r[j] if j < len(r) else None
         rows.append(d)
+    # 记录每列最常见的数字格式（用于识别百分比列、金额列等，供 summary 等后续处理使用）
+    formats: Dict[str, str] = {}
+    for ci, votes in fmt_votes.items():
+        if ci < len(headers) and votes:
+            formats[headers[ci]] = max(votes.items(), key=lambda kv: kv[1])[0]
     return {"path": str(p), "name": p.name, "columns": headers, "rows": rows,
-            "total_rows": len(rows), "sheets": sheets, "sheet": sheet_name}
+            "total_rows": len(rows), "sheets": sheets, "sheet": sheet_name, "formats": formats}
 
 
 def table_profile(path: "str | Path", sheet: Optional[str] = None, preview_rows: int = 5) -> Dict[str, Any]:
@@ -665,6 +680,21 @@ def excel_clean(path: "str | Path", out_path: "str | Path", sheet: Optional[str]
 # ---------------------------------------------------------------------------
 AGGS = ("sum", "avg", "count", "min", "max")
 _AGG_CN = {"sum": "合计", "avg": "平均", "count": "计数", "min": "最小", "max": "最大"}
+# 列名中常见的「比例 / 百分比」语义提示
+_PERCENT_NAME_RE = re.compile(r"(率|占比|比例|百分比|%|％|同比|环比|增长率|完成度|毛利率|净利率)")
+
+def _looks_ratio_column(col: str, nums: Sequence[float], number_format: Optional[str]) -> bool:
+    """判断一列是否为「百分比 / 0–1 小数比率」列（avg 需保留高精度并按百分比显示）。"""
+    if number_format and "%" in str(number_format):
+        return True
+    if not nums:
+        return False
+    # 0–1 区间且存在真小数（例如 0.185、0.22）：典型的比率列
+    if all(-1e-9 <= v <= 1.0 + 1e-9 for v in nums) and any(1e-9 < abs(v) < 1.0 - 1e-9 for v in nums):
+        return True
+    if _PERCENT_NAME_RE.search(col) and all(abs(v) <= 1.0 for v in nums):
+        return True
+    return False
 
 
 def _parse_metrics(metrics: Any) -> Optional[List[Dict[str, str]]]:
@@ -708,11 +738,15 @@ def excel_summary(inputs: "Sequence[str | Path] | str | Path", out_path: "str | 
     # 纵向合并所有输入
     all_rows: List[Dict[str, Any]] = []
     union_cols: List[str] = []
+    col_formats: Dict[str, str] = {}
     for p in paths:
         t = read_table(p)
         for c in t["columns"]:
             if c not in union_cols:
                 union_cols.append(c)
+        for c, nf in (t.get("formats") or {}).items():
+            if nf and c not in col_formats:
+                col_formats[c] = nf
         all_rows.extend(t["rows"])
     if not all_rows:
         raise ValidationError("输入文件里没有数据行，无法汇总", code="empty_input")
@@ -755,7 +789,11 @@ def excel_summary(inputs: "Sequence[str | Path] | str | Path", out_path: "str | 
             s = sum(nums)
             return int(s) if float(s).is_integer() else round(s, 2)
         if agg == "avg":
-            return round(sum(nums) / len(nums), 2)
+            avg = sum(nums) / len(nums)
+            if _looks_ratio_column(col, nums, col_formats.get(col)):
+                # 比率/百分比列：保留至少 4 位小数精度（这里用 6 位），显示为 0.00%
+                return round(avg, 6)
+            return round(avg, 2)
         if agg == "min":
             m = min(nums)
             return int(m) if float(m).is_integer() else m
@@ -763,6 +801,23 @@ def excel_summary(inputs: "Sequence[str | Path] | str | Path", out_path: "str | 
             m = max(nums)
             return int(m) if float(m).is_integer() else m
         raise ValidationError(f"不支持的汇总方式：{agg}", code="invalid_metrics")
+
+    # 预先判断每个 avg 指标列是否为比率列（按整列全部数值 + 源 number_format 判断）
+    metric_ratio: List[bool] = []
+    for md in metric_defs:
+        if md["agg"] != "avg":
+            metric_ratio.append(False)
+            continue
+        all_nums = [v for v in (to_number(r.get(md["column"])) for r in all_rows) if v is not None]
+        metric_ratio.append(_looks_ratio_column(md["column"], all_nums, col_formats.get(md["column"])))
+
+    def _metric_number_format(m_i: int, v: Any) -> str:
+        md = metric_defs[m_i]
+        if md["agg"] == "avg" and metric_ratio[m_i]:
+            return "0.00%"
+        if md["agg"] == "avg" or (isinstance(v, float) and not float(v).is_integer()):
+            return "#,##0.00"
+        return "#,##0"
 
     columns = [(g, f"group:{g}", g) for g in group_cols]
     for i, md in enumerate(metric_defs):
@@ -796,7 +851,7 @@ def excel_summary(inputs: "Sequence[str | Path] | str | Path", out_path: "str | 
             cell.border = CELL_BORDER
             cell.alignment = CENTER
             if isinstance(v, (int, float)):
-                cell.number_format = "#,##0.00" if md["agg"] == "avg" or (isinstance(v, float) and not float(v).is_integer()) else "#,##0"
+                cell.number_format = _metric_number_format(m_i, v)
         cnt_cell = ws.cell(row=rr, column=ncols, value=len(rows))
         cnt_cell.font = BODY_FONT
         cnt_cell.border = CELL_BORDER
@@ -820,7 +875,7 @@ def excel_summary(inputs: "Sequence[str | Path] | str | Path", out_path: "str | 
         v = _agg(all_rows, md["column"], md["agg"])
         cell = ws.cell(row=total_row, column=1 + len(group_cols) + m_i, value=v)
         if isinstance(v, (int, float)):
-            cell.number_format = "#,##0.00" if md["agg"] == "avg" or (isinstance(v, float) and not float(v).is_integer()) else "#,##0"
+            cell.number_format = _metric_number_format(m_i, v)
     ws.cell(row=total_row, column=ncols, value=len(all_rows)).number_format = "#,##0"
 
     ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
@@ -829,12 +884,17 @@ def excel_summary(inputs: "Sequence[str | Path] | str | Path", out_path: "str | 
         ws.column_dimensions[get_column_letter(c)].width = max(
             ws.column_dimensions[get_column_letter(c)].width or 8, 11)
 
-    # 第二张表：指标说明
+    # 第二张表：指标说明（列宽收窄 + 自动换行 + 按页宽缩放，避免导出/打印 PDF 时被横向拆成两页）
     ws2 = wb.create_sheet("指标说明")
-    ws2.cell(row=1, column=1, value="项目").font = HEADER_FONT
-    ws2.cell(row=1, column=1).fill = HEADER_FILL
-    ws2.cell(row=1, column=2, value="内容").font = HEADER_FONT
-    ws2.cell(row=1, column=2).fill = HEADER_FILL
+    ws2.cell(row=1, column=1, value="项目")
+    ws2.cell(row=1, column=2, value="内容")
+    for _c in (1, 2):
+        _hc = ws2.cell(row=1, column=_c)
+        _hc.font = HEADER_FONT
+        _hc.fill = HEADER_FILL
+        _hc.alignment = CENTER
+        _hc.border = CELL_BORDER
+    ws2.row_dimensions[1].height = 24
     notes = [
         ("分组列", "、".join(group_cols)),
         ("数据来源", "、".join(p.name for p in paths)),
@@ -844,10 +904,25 @@ def excel_summary(inputs: "Sequence[str | Path] | str | Path", out_path: "str | 
         ("生成引擎", "OfficeAutoPilot 本地规则引擎（零 AI）"),
     ]
     for i, (k, v) in enumerate(notes, 2):
-        ws2.cell(row=i, column=1, value=k).font = BODY_FONT
-        ws2.cell(row=i, column=2, value=v).font = BODY_FONT
+        _c1 = ws2.cell(row=i, column=1, value=k)
+        _c1.font = BODY_FONT
+        _c1.alignment = LEFT
+        _c1.border = CELL_BORDER
+        _c2 = ws2.cell(row=i, column=2, value=v)
+        _c2.font = BODY_FONT
+        _c2.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+        _c2.border = CELL_BORDER
     ws2.column_dimensions["A"].width = 14
-    ws2.column_dimensions["B"].width = 80
+    ws2.column_dimensions["B"].width = 45
+    ws2.sheet_view.showGridLines = False
+
+    # 打印/导出 PDF：两张表都按页宽缩放（fitToWidth=1），不横向分页
+    for _ws in (ws, ws2):
+        _ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        _ws.page_setup.orientation = "portrait"
+        _ws.page_setup.fitToWidth = 1
+        _ws.page_setup.fitToHeight = 0
+        _ws.print_options.horizontalCentered = True
 
     out = _atomic_save_wb(wb, out_path)
     return {

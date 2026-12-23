@@ -79,7 +79,7 @@ curl -s http://127.0.0.1:8793/api/doctor | python -m json.tool | head  # 期望�
 kill -INT %1                                                            # 干净退出
 ```
 
-### Linux x64 发行包（本仓库已构建并附在 v1.0.0 / v1.1.0 / v1.1.1 Release）
+### Linux x64 发行包（本仓库已构建并附在 v1.0.0 / v1.1.0 / v1.1.1 / v1.1.2 Release）
 
 v1.1.1 起发行包是「真零安装」完整包：除可执行文件外，还包含 `vendor/libreoffice/`（官方便携版 LibreOffice，含 `vendor/libreoffice/lib/` 随包共享库）、`assets/fonts/`、`使用说明-打开即用.txt` 与许可证文档。
 

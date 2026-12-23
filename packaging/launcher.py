@@ -127,7 +127,7 @@ def _version() -> str:
 
         return __version__
     except Exception:
-        return "1.1.1"
+        return "1.1.2"
 
 
 def _pause_on_error() -> None:
