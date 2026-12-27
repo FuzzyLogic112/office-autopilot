@@ -175,6 +175,34 @@ def test_clean_excel_keeps_or_drops_invalid_rows_and_reports_anomalies(tmp_path:
     assert wb_drop["校验异常行"].max_row == 3
 
 
+def test_clean_refuses_partial_keys_and_missing_required_columns(tmp_path: Path):
+    src = _write_xlsx(tmp_path / "roster.xlsx", [["团队", "姓名"], ["A", "张三"], ["A", "李四"]])
+    for params in (
+        ExcelCleanParams(dedup_columns=["团队", "工号"]),
+        ExcelCleanParams(required_columns=["姓名", "工号"], drop_invalid_rows=True),
+        ExcelCleanParams(keep_columns=["团队"], dedup_columns=["团队", "姓名"]),
+    ):
+        sb = RunSandbox.create(tmp_path / "runs", "excel.clean")
+        report = clean_excel(src, params, sb)
+        assert report.status == "failed"
+        assert any(w.code == "MISSING_COLUMN" for w in report.warnings)
+        assert not report.outputs and not list(sb.outputs_dir.iterdir())
+
+
+def test_clean_allows_original_and_renamed_key_references(tmp_path: Path):
+    src = _write_xlsx(tmp_path / "roster.xlsx", [["团队", "姓名"], ["A", "张三"], ["A", "李四"], ["A", "张三"]])
+    sb = RunSandbox.create(tmp_path / "runs", "excel.clean")
+    params = ExcelCleanParams(rename_columns={"姓名": "员工"}, dedup_columns=["团队", "姓名"],
+                              required_columns=["员工"], date_columns=["日期"])
+    report = clean_excel(src, params, sb)
+    assert report.status == "success"
+    assert report.metrics["removed_duplicates"] == 1
+    assert any(w.code == "MISSING_COLUMN" for w in report.warnings)
+    assert list(openpyxl.load_workbook(report.primary_output).active.values) == [
+        ("团队", "员工"), ("A", "张三"), ("A", "李四")
+    ]
+
+
 def test_diff_excels_highlights_changes_and_rejects_duplicate_keys(tmp_path: Path):
     old_f = _write_xlsx(
         tmp_path / "old.xlsx",

@@ -188,10 +188,12 @@ print(json.dumps({
 # ===========================================================================
 def test_bug3_csv_embedded_newline_and_delimiters(tmp_path: Path):
     csv_p = tmp_path / "notes.csv"
-    csv_p.write_text('id,note\n1,"line1\nline2"\n2,ok\n', encoding="utf-8")
-    prev = preview_excel(csv_p)
-    assert prev["columns"] == ["id", "note"]
-    assert prev["sample_rows"][0]["note"] == "line1\nline2"
+    for newline in ("\n", "\r\n"):
+        note = f"line1{newline}line2"
+        csv_p.write_text(f'id,note{newline}1,"{note}"{newline}2,ok{newline}', encoding="utf-8", newline="")
+        prev = preview_excel(csv_p)
+        assert prev["columns"] == ["id", "note"]
+        assert prev["sample_rows"][0]["note"] == note
 
     semi = tmp_path / "semi.csv"
     semi.write_text("部门;姓名;金额\n华东;张三;1200\n华北;李四;1800\n", encoding="utf-8")

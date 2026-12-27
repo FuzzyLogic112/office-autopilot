@@ -765,11 +765,27 @@ def clean_excel(file: Path, params: ExcelCleanParams, sandbox: RunSandbox) -> Ru
             return mapped
         return None
 
-    # Validate referenced columns exist (warn if missing rather than silent ignore)
-    all_referenced = set(params.dedup_columns + params.date_columns + params.numeric_columns + params.required_columns)
-    for col in sorted(all_referenced):
-        if _resolve_ref(col) is None:
-            warnings.append(WarningItem(code="MISSING_COLUMN", message=f"清洗规则引用的列「{col}」在表中不存在", file=file.name))
+    # Never deduplicate on a subset of a composite key or bypass required fields.
+    mandatory = set(params.dedup_columns + params.required_columns)
+    referenced = mandatory.union(params.date_columns, params.numeric_columns)
+    missing = {col for col in referenced if _resolve_ref(col) is None}
+    for col in sorted(missing):
+        warnings.append(WarningItem(code="MISSING_COLUMN", message=f"清洗规则引用的列「{col}」在表中不存在", file=file.name))
+    if missing & mandatory:
+        msg = f"缺少去重或必填列：{', '.join(sorted(missing & mandatory))}，已停止清洗"
+        report = RunReport(
+            run_id=sandbox.run_id,
+            action="excel.clean",
+            status="failed",
+            finished_at=utc_now_iso(),
+            duration_ms=int((time.perf_counter() - t0) * 1000),
+            params=params.model_dump(),
+            files=[FileResult(input_name=file.name, status="failed", error=msg)],
+            warnings=warnings,
+            error=msg,
+        )
+        sandbox.save_report(report)
+        return report
 
     col_index = {h: i for i, h in enumerate(headers)}
     cleaned_records: list[tuple[int, list[Any]]] = []

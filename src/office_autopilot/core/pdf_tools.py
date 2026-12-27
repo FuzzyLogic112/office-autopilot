@@ -607,13 +607,19 @@ def pdf_decrypt(path: "str | Path", out_path: "str | Path", password: str = "") 
 # ---------------------------------------------------------------------------
 def _open_plumber(path: "str | Path", password: Optional[str] = None):
     import pdfplumber
+    from pdfminer.pdfdocument import PDFPasswordIncorrect
 
     p = _check_pdf(path)
     try:
         return pdfplumber.open(str(p), password=password or "")
     except Exception as exc:  # noqa: BLE001
         msg = str(exc)
-        if "password" in msg.lower() or "encrypt" in msg.lower() or "decrypt" in msg.lower():
+        # PDFPasswordIncorrect can have an empty message. Recent pdfplumber
+        # releases wrap it in PdfminerException instead of raising it directly.
+        causes = (exc, exc.__cause__, exc.__context__, *exc.args)
+        if any(isinstance(e, PDFPasswordIncorrect) for e in causes) or any(
+            hint in msg.lower() for hint in ("password", "encrypt", "decrypt")
+        ):
             raise ValidationError(f"PDF 已加密或密码错误：{p.name}", code="pdf_encrypted")
         raise ValidationError(f"无法读取 PDF（文件可能损坏）：{p.name} —— {exc}", code="invalid_pdf")
 
